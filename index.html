@@ -151,21 +151,50 @@ label{display:block;font-size:14px;color:var(--mut);margin-top:10px}
   <div id="prevOut"></div>
 </section>
 
-<section id="t-diario" hidden>
-  <h2>Diario dei lavori</h2>
-  <p class="mut">Segna cosa fai e quanto raccogli. Dopo un paio d'anni si vede cosa ha funzionato davvero.</p>
-  <form id="diaryForm" class="grid2">
-    <div><label for="dDate">Data</label><input id="dDate" type="date" required></div>
-    <div><label for="dType">Lavoro</label><select id="dType"></select></div>
-    <div><label for="dQty">Quantità (kg raccolti, litri, ore…)</label><input id="dQty" type="number" inputmode="decimal" step="any"></div>
-    <div><label for="dCost">Costo (€)</label><input id="dCost" type="number" inputmode="decimal" step="any"></div>
-    <div style="grid-column:1/-1"><label for="dNote">Note (zona, prodotto, osservazioni)</label><input id="dNote"></div>
-    <div><button type="submit" style="margin-top:10px;width:100%">Aggiungi</button></div>
+<style>
+.task{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:10px;padding:10px 0;border-bottom:1px solid var(--line);align-items:start}
+.chk{width:44px;padding:0;border-radius:50%;background:var(--bg);color:var(--olive);border:2px solid var(--olive);font-size:20px}
+.task.done .chk{background:var(--olive);color:#fff}
+.task.done b{text-decoration:line-through;opacity:.7}
+.task .who{font-size:14px;color:var(--mut)}
+.task .nt{font-size:15px;margin-top:2px;white-space:pre-wrap}
+.task .x{min-height:36px;padding:0 10px}
+.task .body{cursor:pointer}
+.late{color:var(--red);font-weight:600}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.seg button{border-radius:0;background:transparent;color:var(--ink)}
+.seg button[aria-pressed=true]{background:var(--olive);color:#fff}
+.grp{margin:16px 0 0;font-size:14px;font-weight:800;color:var(--mut)}
+a.btn{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border-radius:10px;background:#25a244;color:#fff;font-weight:600;text-decoration:none}
+.qty{display:flex;gap:6px;margin-top:6px}.qty input{max-width:140px}
+</style>
+<section id="t-lavori" hidden>
+  <h2>Piano dei lavori</h2>
+  <form id="taskForm" class="grid2">
+    <div><label for="tType">Cosa fare</label><select id="tType"></select></div>
+    <div><label for="tField">Campo</label><select id="tField"></select></div>
+    <div><label for="tWorker">Chi lo fa</label><select id="tWorker"></select></div>
+    <div><label for="tDate">Quando</label><input id="tDate" type="date" required></div>
+    <div style="grid-column:1/-1"><label for="tNote">Note (zona, prodotto, dosi, attrezzi…)</label><textarea id="tNote" rows="2"></textarea></div>
+    <div class="row" style="grid-column:1/-1"><button type="submit" id="tSubmit">Aggiungi al piano</button><button type="button" id="tCancel" class="alt" hidden>Annulla modifica</button></div>
   </form>
+  <div class="row" style="margin-top:18px">
+    <div class="seg" role="group" aria-label="Mostra"><button type="button" data-v="todo" aria-pressed="true">Da fare</button><button type="button" data-v="done" aria-pressed="false">Fatti</button></div>
+    <select id="fW" aria-label="Filtra per operaio" style="width:auto;flex:1;min-width:150px"></select>
+    <select id="fF" aria-label="Filtra per campo" style="width:auto;flex:1;min-width:150px"></select>
+  </div>
+  <div id="taskList"></div>
+
+  <h3>Manda il piano a un operaio</h3>
+  <div class="row"><select id="sendW" style="width:auto;flex:1" aria-label="Operaio"></select><a id="waLink" class="btn" href="#">WhatsApp</a><button type="button" id="copyPlan" class="alt">Copia</button></div>
+  <div class="card" id="planPrev" style="white-space:pre-wrap;font-size:15px"></div>
+
+  <h3>Operai</h3>
+  <form id="wForm" class="row"><input id="wName" placeholder="Nome" style="flex:1;min-width:120px" aria-label="Nome operaio"><input id="wPhone" type="tel" placeholder="Cellulare" style="flex:1;min-width:120px" aria-label="Cellulare"><button type="submit">Aggiungi</button></form>
+  <div id="wList"></div>
+
   <h3>Raccolto per anno</h3>
   <div id="harvest" class="bars"></div>
-  <h3>Registro</h3>
-  <div id="diaryList"></div>
   <h3>Copia di sicurezza</h3>
   <p class="mut">I dati restano solo su questo telefono. Copia il testo e salvalo in una nota, poi incollalo qui per ripristinarlo.</p>
   <div class="row"><button id="copyBk" class="alt">Copia dati</button><button id="restBk" class="alt">Ripristina</button></div>
@@ -175,7 +204,7 @@ label{display:block;font-size:14px;color:var(--mut);margin-top:10px}
 
 <section id="t-consigli" hidden>
   <h2>Dove agire e dove investire</h2>
-  <p class="mut">Priorità calcolate dalle analisi fatte (vigore, acqua, mosca, diario). Più analisi fai, più i consigli sono precisi. Da discutere con l'agronomo.</p>
+  <p class="mut">Priorità calcolate dalle analisi fatte (vigore, acqua, previsioni, lavori). Più analisi fai, più i consigli sono precisi. Da discutere con l'agronomo.</p>
   <div id="advice"></div>
 </section>
 </main>
@@ -195,7 +224,7 @@ const fmt = (n,d=0) => Number(n).toLocaleString('it-IT',{maximumFractionDigits:d
 
 /* ---------- stato ---------- */
 const KEY = 'oliveto.v1';
-let S = { fields: [], cur: null, diary: [] };
+let S = { fields: [], cur: null, diary: [], tasks: [], workers: [] };
 try { const raw = localStorage.getItem(KEY); if (raw) S = Object.assign(S, JSON.parse(raw)); } catch(e) {}
 const R = {}; // risultati analisi per campo (in memoria): R[id] = {ndvi, water, fly}
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch(e) {} };
@@ -203,6 +232,11 @@ const field = () => S.fields.find(f => f.id === S.cur);
 const res = () => { const f = field(); if (!f) return {}; return R[f.id] || (R[f.id] = {}); };
 if (!S.fields.length) { S.fields.push({ id: 'c' + Date.now(), name: 'Campo 1', pts: [] }); S.cur = S.fields[0].id; save(); }
 if (!field()) S.cur = S.fields[0].id;
+function migrate() {
+  S.tasks = S.tasks || []; S.workers = S.workers || [];
+  if (S.diary && S.diary.length) { S.diary.forEach(d => S.tasks.push({ ...d, worker: '', done: true, doneAt: d.date })); S.diary = []; save(); }
+}
+migrate();
 
 /* ---------- geometria ---------- */
 function areaHa(pts) {
@@ -590,6 +624,7 @@ async function loadPrev() {
   $('#prevBtn').disabled = false;
 }
 $('#prevBtn').onclick = loadPrev;
+$('#prevOut').onclick = e => { const b = e.target.closest('[data-plan]'); if (!b) return; const [type, date, note] = b.dataset.plan.split('|'); addTask(type, date, note); b.textContent = 'Aggiunto ai Lavori ✓'; b.disabled = true; };
 
 function plan() {
   const P = res().prev, f = field(); if (!P) return null;
@@ -673,37 +708,127 @@ function renderPrev() {
     return `<div class="fc${x.irr ? ' irr' : ''}"><h4><span>${esc(dLabel(x.t))}${k === 0 ? ' · oggi' : ''}</span><span>${Math.round(x.tmin)}°–${Math.round(x.tmax)}°</span></h4>
       <div class="w">Vento fino a ${fmt(x.wind)} km/h · le piante consumano ${fmt(x.etc, 1)} mm${x.soil != null ? ` · terreno in profondità ${fmt(x.soil * 100)}% di umidità` : ''}${k >= 7 ? ' · previsione meno sicura' : ''}</div>
       <div class="tags">${tags.join('') || '<span class="tag">Giornata tranquilla</span>'}</div>
-      ${x.irr ? `<p>${howText(x, Pn, f)}</p>` : ''}</div>`;
+      ${x.irr ? `<p>${howText(x, Pn, f)}</p>` : ''}
+      <div class="row" style="margin-top:8px">${x.irr ? `<button class="alt" data-plan="Irrigazione|${x.t}|${esc(x.irr.perPlant ? fmt(x.irr.perPlant) + ' litri a pianta' : fmt(x.irr.mm) + ' mm')}${x.irr.dripH ? esc(', goccia per ' + fmt(x.irr.dripH, 1) + ' ore') : ''}${x.irr.pumpH ? esc(', pompa ' + fmt(x.irr.pumpH, 1) + ' ore') : ''}">+ Metti nel piano</button>` : ''}${x.treat && (x.leaf || x.fly === 2 || days.slice(k, k + 4).some(y => y.leaf || y.fly === 2)) ? `<button class="alt" data-plan="Trattamento|${x.t}|Giorno adatto: vento debole e niente pioggia">+ Trattamento in questo giorno</button>` : ''}</div></div>`;
   }).join('');
   $('#prevOut').innerHTML = head + '<h3>Giorno per giorno</h3>' + cards +
     '<p class="mut">Il calcolo dell\'acqua parte dagli ultimi 14 giorni di meteo (consumo delle piante meno l\'80% della pioggia) e consiglia di irrigare quando mancano circa 30 mm (45 a luglio, quando l\'ulivo sopporta meglio la sete), con al massimo 20 mm per volta. Sono valori medi: se il terreno è molto sabbioso servono irrigazioni più frequenti e più piccole.</p>';
 }
 
-/* ---------- diario ---------- */
-const TIPI = ['Raccolta', 'Potatura', 'Concimazione', 'Trattamento', 'Irrigazione', 'Lavorazione terreno', 'Sfalcio erba', 'Controllo trappole', 'Molitura (litri olio)', 'Altro'];
-$('#dType').innerHTML = TIPI.map(t => `<option>${t}</option>`).join('');
-$('#dDate').value = ymd(new Date());
-$('#diaryForm').onsubmit = e => {
-  e.preventDefault();
-  S.diary.push({ id: 'd' + Date.now(), field: S.cur, date: $('#dDate').value, type: $('#dType').value, qty: $('#dQty').value === '' ? null : +$('#dQty').value, cost: $('#dCost').value === '' ? null : +$('#dCost').value, note: $('#dNote').value.trim() });
-  save(); $('#dQty').value = ''; $('#dCost').value = ''; $('#dNote').value = ''; renderDiary();
-};
-function renderDiary() {
-  const list = S.diary.filter(d => d.field === S.cur).sort((a, b) => b.date.localeCompare(a.date));
-  $('#diaryList').innerHTML = list.length ? list.map(d => `<div class="entry"><span class="mut">${esc(new Date(d.date + 'T12:00').toLocaleDateString('it-IT'))}</span><div><b>${esc(d.type)}</b>${d.qty != null ? ' · ' + esc(fmt(d.qty, 1)) : ''}${d.cost != null ? ' · € ' + esc(fmt(d.cost, 0)) : ''}<br><span class="mut">${esc(d.note)}</span></div><button class="alt" data-del="${esc(d.id)}" aria-label="Elimina">✕</button></div>`).join('') : '<p class="mut">Ancora nessun lavoro registrato.</p>';
-  const yrs = {}, oil = {}, cost = {};
-  list.forEach(d => { const y = d.date.slice(0, 4); if (d.type === 'Raccolta' && d.qty) yrs[y] = (yrs[y] || 0) + d.qty; if (d.type.startsWith('Molitura') && d.qty) oil[y] = (oil[y] || 0) + d.qty; if (d.cost) cost[y] = (cost[y] || 0) + d.cost; });
-  const ys = Object.keys(yrs).sort(), mx = Math.max(1, ...Object.values(yrs));
-  $('#harvest').innerHTML = ys.length ? ys.map(y => `<div class="bar"><span>${y}</span><div class="t"><span style="width:${yrs[y] / mx * 100}%;background:var(--olive)"></span></div><span>${fmt(yrs[y])} kg</span></div><div class="mut" style="margin:-2px 0 4px 4.5em">${oil[y] ? `resa ${fmt(oil[y] / yrs[y] * 100, 1)}% in olio · ` : ''}${cost[y] ? `spese € ${fmt(cost[y])}` : ''}</div>`).join('') : '<p class="mut">Aggiungi una voce "Raccolta" con i kg per vedere il confronto tra gli anni.</p>';
+/* ---------- lavori ---------- */
+const TIPI = ['Potatura', 'Raccolta', 'Trattamento', 'Concimazione', 'Irrigazione', 'Sfalcio erba', 'Lavorazione terreno', 'Controllo trappole', 'Trasporto al frantoio', 'Molitura (litri olio)', 'Riparazioni', 'Altro'];
+const QTYT = t => t === 'Raccolta' || t.startsWith('Molitura');
+let view = 'todo', editing = null, askQty = null;
+const wName = id => S.workers.find(w => w.id === id)?.name || '';
+const fName = id => S.fields.find(f => f.id === id)?.name || 'campo eliminato';
+const dShort = t => new Date(t + 'T12:00').toLocaleDateString('it-IT', { weekday: 'short', day: 'numeric', month: 'short' });
+$('#tType').innerHTML = TIPI.map(t => `<option>${t}</option>`).join('');
+$('#tDate').value = ymd(new Date());
+function fillSelects() {
+  const fo = S.fields.map(f => `<option value="${esc(f.id)}">${esc(f.name || 'Campo')}</option>`).join('');
+  const wo = S.workers.map(w => `<option value="${esc(w.id)}">${esc(w.name)}</option>`).join('');
+  const keep = (sel, v) => { const el = $(sel); const old = el.value; el.innerHTML = v; if ([...el.options].some(o => o.value === old)) el.value = old; };
+  const hadF = $('#tField').value; keep('#tField', fo); if (!hadF) $('#tField').value = S.cur;
+  keep('#tWorker', '<option value="">Io / da decidere</option>' + wo + '<option value="+">+ Nuovo operaio…</option>');
+  keep('#fW', '<option value="">Tutti gli operai</option>' + wo);
+  keep('#fF', '<option value="">Tutti i campi</option>' + fo);
+  keep('#sendW', wo || '<option value="">Aggiungi prima un operaio</option>');
 }
-$('#diaryList').onclick = e => { const id = e.target.dataset.del; if (!id) return; S.diary = S.diary.filter(d => d.id !== id); save(); renderDiary(); };
+$('#tWorker').onchange = e => { if (e.target.value === '+') { e.target.value = ''; $('#wName').focus(); $('#wName').scrollIntoView({ block: 'center' }); } };
+function resetForm() { editing = null; $('#tField').value = S.cur; $('#tSubmit').textContent = 'Aggiungi al piano'; $('#tCancel').hidden = true; $('#tNote').value = ''; $('#tDate').value = ymd(new Date()); fillSelects(); }
+$('#tCancel').onclick = resetForm;
+$('#taskForm').onsubmit = e => {
+  e.preventDefault();
+  const v = { type: $('#tType').value, field: $('#tField').value, worker: $('#tWorker').value === '+' ? '' : $('#tWorker').value, date: $('#tDate').value || ymd(new Date()), note: $('#tNote').value.trim() };
+  if (editing) Object.assign(S.tasks.find(t => t.id === editing), v);
+  else S.tasks.push({ id: 't' + Date.now(), ...v, done: false, qty: null });
+  save(); resetForm(); renderTasks();
+};
+document.querySelector('.seg').onclick = e => { const v = e.target.dataset.v; if (!v) return; view = v; document.querySelectorAll('.seg button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === v)); renderTasks(); };
+$('#fW').onchange = renderTasks; $('#fF').onchange = renderTasks;
+function taskRow(t) {
+  const today = ymd(new Date()), late = !t.done && t.date < today;
+  const q = askQty === t.id ? `<div class="qty"><input id="qIn" type="number" inputmode="decimal" placeholder="${t.type === 'Raccolta' ? 'kg raccolti' : 'litri di olio'}" aria-label="Quantità"><button data-qok="${esc(t.id)}">Salva</button></div>` : '';
+  return `<div class="task${t.done ? ' done' : ''}"><button class="chk" data-done="${esc(t.id)}" aria-label="${t.done ? 'Segna da fare' : 'Segna fatto'}">${t.done ? '✓' : ''}</button>
+    <div class="body" data-edit="${esc(t.id)}"><b>${esc(t.type)}</b> · ${esc(fName(t.field))}${t.qty != null ? ' · ' + esc(fmt(t.qty)) + (t.type === 'Raccolta' ? ' kg' : ' L') : ''}
+    <div class="who"><span class="${late ? 'late' : ''}">${esc(dShort(t.date))}${late ? ' · in ritardo' : ''}</span>${t.worker ? ' · ' + esc(wName(t.worker)) : ''}</div>
+    ${t.note ? `<div class="nt">${esc(t.note)}</div>` : ''}</div>
+    <button class="alt x" data-del="${esc(t.id)}" aria-label="Elimina">✕</button>${q ? `<div></div>${q}` : ''}</div>`;
+}
+function renderTasks() {
+  fillSelects();
+  const fw = $('#fW').value, ff = $('#fF').value, today = ymd(new Date()), tom = ymd(addDays(new Date(), 1)), wk = ymd(addDays(new Date(), 7));
+  let L = S.tasks.filter(t => !!t.done === (view === 'done') && (!fw || t.worker === fw) && (!ff || t.field === ff));
+  let html = '';
+  if (view === 'done') {
+    L.sort((a, b) => (b.doneAt || b.date).localeCompare(a.doneAt || a.date));
+    html = L.slice(0, 200).map(taskRow).join('');
+  } else {
+    L.sort((a, b) => a.date.localeCompare(b.date));
+    const G = [['In ritardo', t => t.date < today], ['Oggi', t => t.date === today], ['Domani', t => t.date === tom], ['Questa settimana', t => t.date > tom && t.date <= wk], ['Più avanti', t => t.date > wk]];
+    G.forEach(([n, fn]) => { const g = L.filter(fn); if (g.length) html += `<div class="grp">${n} · ${g.length}</div>` + g.map(taskRow).join(''); });
+  }
+  $('#taskList').innerHTML = html || `<p class="mut">${view === 'done' ? 'Nessun lavoro segnato come fatto.' : 'Nessun lavoro in programma. Aggiungine uno qui sopra.'}</p>`;
+  renderWorkers(); renderPlanText(); renderHarvest();
+}
+$('#taskList').onclick = e => {
+  const b = e.target.closest('[data-done],[data-del],[data-qok],[data-edit]'); if (!b) return;
+  const id = b.dataset.done || b.dataset.del || b.dataset.qok || b.dataset.edit, t = S.tasks.find(x => x.id === id); if (!t) return;
+  if (b.dataset.del) { if (b.dataset.armed) { S.tasks = S.tasks.filter(x => x.id !== id); save(); renderTasks(); } else { b.dataset.armed = 1; b.textContent = 'Elimina?'; setTimeout(() => { b.textContent = '✕'; delete b.dataset.armed; }, 3000); } return; }
+  if (b.dataset.qok) { const v = +$('#qIn').value; if (v > 0) t.qty = v; t.done = true; t.doneAt = ymd(new Date()); askQty = null; save(); renderTasks(); return; }
+  if (b.dataset.done) {
+    if (!t.done && QTYT(t.type) && t.qty == null) { askQty = id; renderTasks(); $('#qIn')?.focus(); return; }
+    t.done = !t.done; t.doneAt = t.done ? ymd(new Date()) : null; save(); renderTasks(); return;
+  }
+  if (b.dataset.edit && !t.done) {
+    editing = id; fillSelects();
+    $('#tType').value = t.type; $('#tField').value = t.field; $('#tWorker').value = t.worker || ''; $('#tDate').value = t.date; $('#tNote').value = t.note || '';
+    $('#tSubmit').textContent = 'Salva modifiche'; $('#tCancel').hidden = false; $('#taskForm').scrollIntoView({ block: 'start' });
+  }
+};
+/* operai */
+$('#wForm').onsubmit = e => {
+  e.preventDefault(); const n = $('#wName').value.trim(); if (!n) return;
+  S.workers.push({ id: 'w' + Date.now(), name: n, phone: $('#wPhone').value.trim() }); save();
+  $('#wName').value = ''; $('#wPhone').value = ''; renderTasks();
+};
+function renderWorkers() {
+  $('#wList').innerHTML = S.workers.map(w => { const n = S.tasks.filter(t => t.worker === w.id && !t.done).length;
+    return `<div class="task"><span></span><div><b>${esc(w.name)}</b><div class="who">${w.phone ? esc(w.phone) + ' · ' : ''}${n} ${n === 1 ? 'lavoro da fare' : 'lavori da fare'}</div></div><button class="alt x" data-wdel="${esc(w.id)}" aria-label="Elimina operaio">✕</button></div>`; }).join('') || '<p class="mut">Nessun operaio. Aggiungilo con nome e cellulare per mandargli il piano su WhatsApp.</p>';
+}
+$('#wList').onclick = e => { const b = e.target.closest('[data-wdel]'); if (!b) return;
+  if (!b.dataset.armed) { b.dataset.armed = 1; b.textContent = 'Elimina?'; setTimeout(() => { b.textContent = '✕'; delete b.dataset.armed; }, 3000); return; }
+  const id = b.dataset.wdel; S.workers = S.workers.filter(w => w.id !== id); S.tasks.forEach(t => { if (t.worker === id) t.worker = ''; }); save(); renderTasks(); };
+function planText(wid) {
+  const w = S.workers.find(x => x.id === wid); if (!w) return '';
+  const L = S.tasks.filter(t => t.worker === wid && !t.done).sort((a, b) => a.date.localeCompare(b.date));
+  if (!L.length) return `Ciao ${w.name}, per ora non ci sono lavori in programma.`;
+  const lines = L.map(t => { const f = S.fields.find(x => x.id === t.field); const c = f?.pts?.length >= 3 ? centroid(f.pts) : null;
+    return `• ${dShort(t.date)} – ${t.type} – ${fName(t.field)}${t.note ? '\n   ' + t.note : ''}${c ? `\n   Posizione: https://maps.google.com/?q=${c[0].toFixed(5)},${c[1].toFixed(5)}` : ''}`; });
+  return `Ciao ${w.name}, ecco i lavori:\n\n${lines.join('\n\n')}\n\nGrazie!`;
+}
+function renderPlanText() {
+  const wid = $('#sendW').value, w = S.workers.find(x => x.id === wid), txt = planText(wid);
+  $('#planPrev').textContent = txt || 'Scegli un operaio per vedere il messaggio.';
+  let ph = (w?.phone || '').replace(/\D/g, ''); if (ph.startsWith('00')) ph = ph.slice(2); if (ph.length === 10 && ph.startsWith('3')) ph = '39' + ph;
+  $('#waLink').href = txt ? `https://wa.me/${ph}?text=${encodeURIComponent(txt)}` : '#';
+}
+$('#sendW').onchange = renderPlanText;
+$('#copyPlan').onclick = async () => { const t = planText($('#sendW').value); if (!t) return; try { await navigator.clipboard.writeText(t); $('#copyPlan').textContent = 'Copiato ✓'; } catch (e) { $('#copyPlan').textContent = 'Non riuscito'; } setTimeout(() => $('#copyPlan').textContent = 'Copia', 1500); };
+function renderHarvest() {
+  const yrs = {}, oil = {};
+  S.tasks.filter(t => t.done && t.field === S.cur && t.qty).forEach(t => { const y = (t.doneAt || t.date).slice(0, 4); if (t.type === 'Raccolta') yrs[y] = (yrs[y] || 0) + t.qty; if (t.type.startsWith('Molitura')) oil[y] = (oil[y] || 0) + t.qty; });
+  const ys = Object.keys(yrs).sort(), mx = Math.max(1, ...Object.values(yrs));
+  $('#harvest').innerHTML = ys.length ? `<p class="mut" style="margin:0">${esc(fName(S.cur))}</p>` + ys.map(y => `<div class="bar"><span>${y}</span><div class="t"><span style="width:${yrs[y] / mx * 100}%;background:var(--olive)"></span></div><span>${fmt(yrs[y])} kg</span></div>${oil[y] ? `<div class="mut" style="margin:-2px 0 4px 4.5em">resa ${fmt(oil[y] / yrs[y] * 100, 1)}% in olio</div>` : ''}`).join('') : '<p class="mut">Quando segni come fatta una "Raccolta" ti chiedo i kg: qui vedrai il confronto tra gli anni del campo selezionato.</p>';
+}
+function addTask(type, date, note) { S.tasks.push({ id: 't' + Date.now() + Math.random().toString(36).slice(2, 5), type, field: S.cur, worker: '', date, note, done: false, qty: null }); save(); renderTasks(); }
 $('#copyBk').onclick = async () => {
   const txt = JSON.stringify(S);
   try { await navigator.clipboard.writeText(txt); $('#bkMsg').textContent = 'Copiato. Incollalo in una nota per conservarlo.'; }
   catch (e) { $('#bkText').value = txt; $('#bkText').select(); $('#bkMsg').textContent = 'Copia manualmente il testo selezionato qui sopra.'; }
 };
 $('#restBk').onclick = () => {
-  try { const o = JSON.parse($('#bkText').value); if (!Array.isArray(o.fields)) throw 0; S = Object.assign({ fields: [], cur: null, diary: [] }, o); if (!field()) S.cur = S.fields[0]?.id; save(); renderAll(); fitField(); $('#bkMsg').textContent = 'Dati ripristinati.'; }
+  try { const o = JSON.parse($('#bkText').value); if (!Array.isArray(o.fields)) throw 0; S = Object.assign({ fields: [], cur: null, diary: [], tasks: [], workers: [] }, o); migrate(); if (!field()) S.cur = S.fields[0]?.id; save(); renderAll(); fitField(); $('#bkMsg').textContent = 'Dati ripristinati.'; }
   catch (e) { $('#bkMsg').textContent = 'Il testo incollato non è una copia valida.'; }
 };
 
@@ -737,13 +862,15 @@ function renderAdvice() {
     if (dens < 120) out.push(['', 'Densità bassa', `${fmt(dens)} piante per ettaro. Dove ci sono fallanze si può valutare di rimpiazzare le piante mancanti: è un investimento lento ma aumenta la produzione per ettaro.`]);
   }
   if (f.age && f.age > 60) out.push(['', 'Piante molto vecchie', 'Su ulivi secolari la potatura di ringiovanimento (graduale, in 2–3 anni) spesso aumenta la produzione più di ogni concime.']);
-  const harvests = S.diary.filter(d => d.field === S.cur && d.type === 'Raccolta' && d.qty);
-  if (!harvests.length) out.push(['', 'Registra il raccolto', 'Senza i kg raccolti ogni anno non si può misurare se un investimento ha funzionato. Bastano due righe nel Diario.']);
+  const late = S.tasks.filter(t => !t.done && t.date < ymd(new Date())).length;
+  if (late) out.push(['hi', `${late} ${late === 1 ? 'lavoro in ritardo' : 'lavori in ritardo'}`, 'Controlla la scheda Lavori: segnali come fatti o sposta la data.']);
+  const harvests = S.tasks.filter(t => t.done && t.field === S.cur && t.type === 'Raccolta' && t.qty);
+  if (!harvests.length) out.push(['', 'Registra il raccolto', 'Senza i kg raccolti ogni anno non si può misurare se un investimento ha funzionato. Metti la raccolta nei Lavori e, quando è fatta, segna i kg.']);
   $('#advice').innerHTML = out.map(([c, t, b]) => `<div class="tip ${c}"><b>${esc(t)}</b>${esc(b)}</div>`).join('');
 }
 
 /* ---------- tab ---------- */
-const TABS = [['campo', 'Campo'], ['prev', 'Previsioni'], ['vigore', 'Vigore'], ['acqua', 'Acqua'], ['diario', 'Diario'], ['consigli', 'Consigli']];
+const TABS = [['campo', 'Campo'], ['prev', 'Previsioni'], ['vigore', 'Vigore'], ['acqua', 'Acqua'], ['lavori', 'Lavori'], ['consigli', 'Consigli']];
 $('#tabs').innerHTML = TABS.map(([k, l]) => `<button role="tab" data-t="${k}">${l}</button>`).join('');
 function showTab(k) {
   TABS.forEach(([t]) => { $('#t-' + t).hidden = t !== k; $(`[data-t=${t}]`).setAttribute('aria-selected', t === k); });
@@ -753,7 +880,7 @@ function showTab(k) {
 }
 $('#tabs').onclick = e => { const k = e.target.dataset.t; if (k) showTab(k); };
 
-function renderAll() { renderFieldSel(); renderField(); renderMonth(); renderNdvi(); renderWater(); renderPrev(); renderDiary(); renderAdvice(); setDrawUI(); drawField(); }
+function renderAll() { renderFieldSel(); renderField(); renderMonth(); renderNdvi(); renderWater(); renderPrev(); renderTasks(); renderAdvice(); setDrawUI(); drawField(); }
 renderAll(); fitField();
 let t0 = 'campo'; try { t0 = localStorage.getItem(KEY + '.tab') || 'campo'; } catch (e) {}
 showTab(TABS.some(t => t[0] === t0) ? t0 : 'campo');
