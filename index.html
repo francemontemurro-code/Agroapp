@@ -109,6 +109,13 @@ label{display:block;font-size:14px;color:var(--mut);margin-top:10px}
 <section id="t-campo">
   <h2 id="fieldTitle">Il tuo campo</h2>
   <p class="mut" id="fieldInfo">Cerca la zona sulla mappa, tocca "Disegna il campo" e tocca gli angoli del terreno uno dopo l'altro. Poi premi "Fatto".</p>
+  <div class="card">
+    <b>Analizza il campo dalla foto satellitare</b>
+    <p class="mut" style="margin:4px 0 10px">Conta le chiome, misura densità, copertura e distanza tra le piante, cerca i posti vuoti e ricava quota, pendenza ed esposizione. La foto (Esri) può avere qualche anno.</p>
+    <button id="scanBtn">Analizza il campo</button>
+    <p class="mut" id="scanStatus"></p>
+    <div id="scanOut"></div>
+  </div>
   <div class="grid2">
     <div><label for="fName">Nome del campo</label><input id="fName" placeholder="Es. Uliveto contrada Bosco"></div>
     <div><label for="fPlants">Numero di piante</label><input id="fPlants" type="number" inputmode="numeric" min="0"></div>
@@ -287,7 +294,7 @@ map.on('click', e => {
   hint(draft.length < 3 ? `Punti: ${draft.length}. Tocca il prossimo angolo del campo.` : `Punti: ${draft.length} · ${fmt(areaHa(draft),2)} ettari. Continua o premi Fatto.`);
 });
 $('#drawBtn').onclick = () => {
-  drawing = true; draft = []; removeOverlay(); setDrawUI(); drawField();
+  drawing = true; draft = []; removeOverlay(); removeScan(); setDrawUI(); drawField();
   if (map.getZoom() < 15) hint('Avvicinati prima al campo (zoom), poi tocca gli angoli uno dopo l\'altro.');
   else hint('Tocca gli angoli del campo uno dopo l\'altro.');
 };
@@ -324,7 +331,7 @@ $('#layerBtn').onclick = () => {
 function renderFieldSel() {
   $('#fieldSel').innerHTML = S.fields.map(f => `<option value="${esc(f.id)}"${f.id === S.cur ? ' selected' : ''}>${esc(f.name || 'Campo')}</option>`).join('');
 }
-$('#fieldSel').onchange = e => { S.cur = e.target.value; save(); removeOverlay(); drawing = false; hint(''); renderAll(); fitField(); };
+$('#fieldSel').onchange = e => { S.cur = e.target.value; save(); removeOverlay(); removeScan(); drawing = false; hint(''); renderAll(); fitField(); };
 $('#newField').onclick = () => {
   const f = { id: 'c' + Date.now(), name: 'Campo ' + (S.fields.length + 1), pts: [] };
   S.fields.push(f); S.cur = f.id; save(); removeOverlay(); renderAll(); showTab('campo');
@@ -544,6 +551,126 @@ function renderNdvi() {
     <p class="mut">D'estate il valore scende naturalmente (erba secca, piante in riposo). Un calo forte a fine estate rispetto alla primavera indica stress da sete.</p>`;
   }
   $('#ndviOut').innerHTML = html;
+}
+
+/* ---------- analisi campo da foto ad alta risoluzione ---------- */
+const TILE = (z, x, y) => `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`;
+const gpx = (lat, lon, z) => { const n = 256 * 2 ** z, r = lat * Math.PI / 180; return [(lon + 180) / 360 * n, (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n]; };
+const unpx = (x, y, z) => { const n = 256 * 2 ** z; return [Math.atan(Math.sinh(Math.PI * (1 - 2 * y / n))) * 180 / Math.PI, x / n * 360 - 180]; };
+const loadImg = src => new Promise((ok, ko) => { const im = new Image(); im.crossOrigin = 'anonymous'; im.onload = () => ok(im); im.onerror = () => ko(new Error('foto non scaricabile')); im.src = src; });
+const bearingWord = b => ['nord', 'nord-est', 'est', 'sud-est', 'sud', 'sud-ovest', 'ovest', 'nord-ovest'][Math.round(((b % 360) + 360) % 360 / 45) % 8];
+let scanLayer = null;
+function removeScan() { if (scanLayer) { map.removeLayer(scanLayer); scanLayer = null; } }
+
+async function scanField() {
+  const f = field(), st = $('#scanStatus');
+  if (!f.pts || f.pts.length < 3) { st.textContent = 'Prima disegna il campo sulla mappa.'; return; }
+  $('#scanBtn').disabled = true; st.textContent = 'Scarico la foto ad alta risoluzione…'; removeScan();
+  try {
+    let z = 19, P, bx;
+    for (; z >= 17; z--) {
+      P = f.pts.map(([la, lo]) => gpx(la, lo, z));
+      bx = [Math.min(...P.map(p => p[0])), Math.min(...P.map(p => p[1])), Math.max(...P.map(p => p[0])), Math.max(...P.map(p => p[1]))];
+      if ((bx[2] - bx[0]) * (bx[3] - bx[1]) <= 2400 * 2400) break;
+    }
+    if (z < 17) throw new Error('il campo è troppo grande per un\'analisi unica: dividilo in più campi');
+    const tx0 = Math.floor(bx[0] / 256), ty0 = Math.floor(bx[1] / 256), tx1 = Math.floor(bx[2] / 256), ty1 = Math.floor(bx[3] / 256);
+    const ox = Math.floor(bx[0]), oy = Math.floor(bx[1]), W = Math.ceil(bx[2]) - ox + 1, H = Math.ceil(bx[3]) - oy + 1;
+    const cv = document.createElement('canvas'); cv.width = W; cv.height = H; const cx = cv.getContext('2d', { willReadFrequently: true });
+    const jobs = []; for (let x = tx0; x <= tx1; x++) for (let y = ty0; y <= ty1; y++) jobs.push([x, y]);
+    let doneT = 0;
+    for (let i = 0; i < jobs.length; i += 8) {
+      await Promise.all(jobs.slice(i, i + 8).map(async ([x, y]) => { const im = await loadImg(TILE(z, x, y)); cx.drawImage(im, x * 256 - ox, y * 256 - oy); doneT++; }));
+      st.textContent = `Scarico la foto… ${doneT}/${jobs.length}`;
+    }
+    st.textContent = 'Cerco le piante…';
+    await new Promise(r => setTimeout(r, 30));
+    let img; try { img = cx.getImageData(0, 0, W, H).data; } catch (e) { throw new Error('il servizio delle foto non permette l\'analisi da questo browser'); }
+    // maschera del campo
+    const mc = document.createElement('canvas'); mc.width = W; mc.height = H; const mx = mc.getContext('2d');
+    mx.beginPath(); P.forEach(([x, y], i) => i ? mx.lineTo(x - ox, y - oy) : mx.moveTo(x - ox, y - oy)); mx.closePath(); mx.fill();
+    const mk = mc.getContext('2d').getImageData(0, 0, W, H).data;
+    const N = W * H, inF = new Uint8Array(N), Lm = new Uint8Array(N), hist = new Array(256).fill(0); let nIn = 0;
+    for (let k = 0; k < N; k++) { if (mk[k * 4 + 3] < 128) continue; inF[k] = 1; nIn++; const l = Math.round(.3 * img[k * 4] + .59 * img[k * 4 + 1] + .11 * img[k * 4 + 2]); Lm[k] = l; hist[l]++; }
+    if (nIn < 400) throw new Error('campo troppo piccolo');
+    // soglia di Otsu: chiome scure su terreno chiaro
+    let sum = 0; for (let i = 0; i < 256; i++) sum += i * hist[i];
+    let sB = 0, wB = 0, best = 0, thr = 100;
+    for (let i = 0; i < 256; i++) { wB += hist[i]; if (!wB) continue; const wF = nIn - wB; if (!wF) break; sB += i * hist[i]; const mB = sB / wB, mF = (sum - sB) / wF, v = wB * wF * (mB - mF) ** 2; if (v > best) { best = v; thr = i; } }
+    let m = new Uint8Array(N); for (let k = 0; k < N; k++) m[k] = inF[k] && Lm[k] <= thr ? 1 : 0;
+    const morph = (a, er) => { const o = new Uint8Array(N); for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) { const k = y * W + x; let c = 0; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) c += a[k + dy * W + dx]; o[k] = er ? (c === 9 ? 1 : 0) : (c > 0 ? 1 : 0); } return o; };
+    m = morph(morph(m, true), false);
+    let can = 0; for (let k = 0; k < N; k++) can += m[k];
+    const res0 = 156543.034 * Math.cos(centroid(f.pts)[0] * Math.PI / 180) / 2 ** z; // metri per pixel
+    // distanza dal bordo della chioma (chamfer 3-4)
+    const D = new Uint16Array(N); const BIG = 60000;
+    for (let k = 0; k < N; k++) D[k] = m[k] ? BIG : 0;
+    for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) { const k = y * W + x; if (!D[k]) continue; D[k] = Math.min(D[k], D[k - 1] + 3, D[k - W] + 3, D[k - W - 1] + 4, D[k - W + 1] + 4); }
+    for (let y = H - 2; y > 0; y--) for (let x = W - 2; x > 0; x--) { const k = y * W + x; if (!D[k]) continue; D[k] = Math.min(D[k], D[k + 1] + 3, D[k + W] + 3, D[k + W + 1] + 4, D[k + W - 1] + 4); }
+    const rmin = Math.max(1, 0.7 / res0) * 3, sep = 2.5 / res0, cand = [];
+    for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) { const k = y * W + x, d = D[k]; if (d < rmin) continue; if (d >= D[k - 1] && d >= D[k + 1] && d >= D[k - W] && d >= D[k + W] && d >= D[k - W - 1] && d >= D[k + W + 1]) cand.push([x, y, d]); }
+    cand.sort((a, b) => b[2] - a[2]);
+    const cell = Math.max(1, sep), grid = new Map(), trees = [];
+    const key = (x, y) => Math.floor(x / cell) + ',' + Math.floor(y / cell);
+    const near = (x, y, r) => { const gx = Math.floor(x / cell), gy = Math.floor(y / cell), R = Math.ceil(r / cell); let bestD = Infinity; for (let i = -R; i <= R; i++) for (let j = -R; j <= R; j++) { const L0 = grid.get((gx + i) + ',' + (gy + j)); if (L0) for (const t of L0) { const dd = Math.hypot(t[0] - x, t[1] - y); if (dd < bestD) bestD = dd; } } return bestD; };
+    for (const c of cand) { if (near(c[0], c[1], sep) < sep) continue; trees.push(c); const kk = key(c[0], c[1]); (grid.get(kk) || grid.set(kk, []).get(kk)).push(c); }
+    const n = trees.length; if (!n) throw new Error('non trovo chiome: la foto potrebbe essere poco nitida o il campo senza alberi');
+    const ha = areaHa(f.pts);
+    // distanza tra piante: mediana del vicino più prossimo
+    const nn = trees.map(t => { const g = grid; let bestD = Infinity; const gx = Math.floor(t[0] / cell), gy = Math.floor(t[1] / cell); for (let R = 1; R <= 6 && bestD === Infinity; R++) for (let i = -R; i <= R; i++) for (let j = -R; j <= R; j++) { const L0 = g.get((gx + i) + ',' + (gy + j)); if (L0) for (const u of L0) if (u !== t) bestD = Math.min(bestD, Math.hypot(u[0] - t[0], u[1] - t[1])); } return bestD; }).filter(isFinite).sort((a, b) => a - b);
+    const spPx = nn.length ? nn[Math.floor(nn.length / 2)] : 0, sp = spPx * res0;
+    // posti vuoti: punti interni lontani da ogni pianta
+    const gaps = [];
+    if (spPx > 4 && n >= 8) {
+      const edge = (x, y) => { let md = Infinity; for (let i = 0; i < P.length; i++) { const [ax, ay] = [P[i][0] - ox, P[i][1] - oy], [bx2, by2] = [P[(i + 1) % P.length][0] - ox, P[(i + 1) % P.length][1] - oy]; const dx = bx2 - ax, dy = by2 - ay, t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1))); md = Math.min(md, Math.hypot(x - ax - t * dx, y - ay - t * dy)); } return md; };
+      const step = Math.max(2, spPx / 3), cg = [];
+      for (let y = 0; y < H; y += step) for (let x = 0; x < W; x += step) { const k = Math.floor(y) * W + Math.floor(x); if (!inF[k] || edge(x, y) < spPx * 0.7) continue; const d = near(x, y, spPx * 2); if (d > spPx * 0.85) cg.push([x, y, d]); }
+      cg.sort((a, b) => b[2] - a[2]);
+      for (const g of cg) if (!gaps.some(o => Math.hypot(o[0] - g[0], o[1] - g[1]) < spPx * 0.9)) gaps.push(g);
+    }
+    // disegno sulla mappa
+    const oc = document.createElement('canvas'), sc = Math.min(1, 1200 / Math.max(W, H)); oc.width = Math.ceil(W * sc); oc.height = Math.ceil(H * sc);
+    const o = oc.getContext('2d'); o.lineWidth = 2;
+    trees.forEach(t => { o.beginPath(); o.arc(t[0] * sc, t[1] * sc, Math.max(1.5, 0.5 / res0 * sc), 0, 7); o.fillStyle = '#4cff6a'; o.fill(); });
+    gaps.forEach(g => { o.beginPath(); o.arc(g[0] * sc, g[1] * sc, Math.max(5, spPx * sc * .45), 0, 7); o.strokeStyle = '#ff2a1a'; o.lineWidth = Math.max(3, spPx * sc * .12); o.stroke(); });
+    const nw = unpx(ox, oy, z), se = unpx(ox + W, oy + H, z);
+    scanLayer = L.imageOverlay(oc.toDataURL(), [[se[0], nw[1]], [nw[0], se[1]]], { className: 'px' }).addTo(map);
+    // quota, pendenza, esposizione
+    let terr = null;
+    try {
+      const pts = []; const [la0, lo0] = centroid(f.pts);
+      for (let i = 0; i < 5; i++) for (let j = 0; j < 5; j++) { const x = bx[0] + (bx[2] - bx[0]) * (i + .5) / 5, y = bx[1] + (bx[3] - bx[1]) * (j + .5) / 5; if (inF[Math.floor(y - oy) * W + Math.floor(x - ox)]) pts.push(unpx(x, y, z)); }
+      if (pts.length < 3) pts.push(...f.pts.slice(0, 4));
+      const j = await fetchJson(`https://api.open-meteo.com/v1/elevation?latitude=${pts.map(p => p[0].toFixed(5)).join(',')}&longitude=${pts.map(p => p[1].toFixed(5)).join(',')}`, {}, 'quote');
+      const E = j.elevation; const X = pts.map(p => (p[1] - lo0) * 111320 * Math.cos(la0 * Math.PI / 180)), Y = pts.map(p => (p[0] - la0) * 111320);
+      // piano z = a x + b y + c (minimi quadrati)
+      let sxx = 0, sxy = 0, syy = 0, sxz = 0, syz = 0; const mxx = X.reduce((a, b) => a + b, 0) / X.length, myy = Y.reduce((a, b) => a + b, 0) / Y.length, mz = E.reduce((a, b) => a + b, 0) / E.length;
+      X.forEach((x, i) => { const dx = x - mxx, dy = Y[i] - myy, dz = E[i] - mz; sxx += dx * dx; sxy += dx * dy; syy += dy * dy; sxz += dx * dz; syz += dy * dz; });
+      const det = sxx * syy - sxy * sxy, a = det ? (sxz * syy - syz * sxy) / det : 0, b = det ? (syz * sxx - sxz * sxy) / det : 0;
+      const slope = Math.hypot(a, b) * 100, aspect = (Math.atan2(-a, -b) * 180 / Math.PI + 360) % 360;
+      terr = { min: Math.min(...E), max: Math.max(...E), mean: mz, slope, aspect };
+    } catch (e) { terr = null; }
+    res().scan = { n, ha, dens: n / ha, cover: can / nIn, crown: 2 * Math.sqrt(can * res0 * res0 / n / Math.PI), sp, gaps: gaps.length, terr, z };
+    st.textContent = ''; renderScan();
+  } catch (err) { st.textContent = 'Analisi non riuscita: ' + err.message; }
+  $('#scanBtn').disabled = false;
+}
+$('#scanBtn').onclick = scanField;
+function sysWord(d) { return d < 100 ? 'oliveto tradizionale a sesto largo' : d < 300 ? 'oliveto tradizionale o semi-intensivo' : d < 700 ? 'oliveto intensivo' : 'impianto superintensivo (a siepe)'; }
+function renderScan() {
+  const R0 = res().scan; if (!R0) { $('#scanOut').innerHTML = ''; return; }
+  const f = field(), T = R0.terr;
+  $('#scanOut').innerHTML = `<div class="grid2" style="margin-top:10px">
+    <div class="card" style="background:var(--bg)"><div class="mut">Piante contate</div><div class="big">≈ ${fmt(R0.n)}</div><div>${fmt(R0.dens)} per ettaro su ${fmt(R0.ha, 2)} ha</div></div>
+    <div class="card" style="background:var(--bg)"><div class="mut">Posti vuoti probabili</div><div class="big" style="color:${R0.gaps ? 'var(--red)' : 'inherit'}">${fmt(R0.gaps)}</div><div>cerchiati in rosso sulla mappa</div></div>
+    <div class="card" style="background:var(--bg)"><div class="mut">Distanza tra le piante</div><div class="big">${R0.sp ? fmt(R0.sp, 1) + ' m' : '—'}</div><div>chioma media ${fmt(R0.crown, 1)} m</div></div>
+    <div class="card" style="background:var(--bg)"><div class="mut">Terreno coperto dalle chiome</div><div class="big">${fmt(R0.cover * 100)}%</div></div>
+    ${T ? `<div class="card" style="background:var(--bg)"><div class="mut">Terreno</div><div class="big">${fmt(T.mean)} m</div><div>quota (da ${fmt(T.min)} a ${fmt(T.max)} m) · pendenza ${fmt(T.slope)}%${T.slope >= 2 ? ` · esposto a ${bearingWord(T.aspect)}` : ' · pianeggiante'}</div></div>` : ''}
+  </div>
+  <p style="margin:10px 0 0">Sembra un <b>${sysWord(R0.dens)}</b>. La varietà dalla foto non si riconosce: inseriscila tu qui sotto.</p>
+  <p class="mut">I punti verdi sulla mappa sono le chiome trovate. Il conteggio è una stima: due chiome che si toccano possono contare come una, e cespugli o alberi diversi dall'ulivo possono essere contati. Controlla a vista e correggi il numero se serve.</p>
+  ${f.plants !== Math.round(R0.n) ? `<button id="useScan" class="alt">Usa ${fmt(R0.n)} come numero di piante</button>` : ''}`;
+  const u = $('#useScan'); if (u) u.onclick = () => { f.plants = Math.round(R0.n); save(); renderField(); renderScan(); if (res().prev) renderPrev(); };
 }
 
 /* ---------- meteo ---------- */
@@ -857,6 +984,9 @@ function renderAdvice() {
     if (lf >= 3) out.push(['', 'Malattie delle foglie', `${lf} giorni umidi e miti in arrivo: valuta la protezione prima delle piogge.`]);
   } else out.push(['', 'Guarda le previsioni', 'La scheda Previsioni dice giorno per giorno se irrigare, quanto e quando trattare.']);
   if (N && N.weakAt && W && W.def > 150 && canIrr(f)) out.push(['', 'Dove dare l\'acqua per prima', `Le zone più deboli sono ${weakWhere().replace('soprattutto ', '')}: se l'acqua non basta per tutto il campo, parti da lì.`]);
+  const SC = r.scan;
+  if (SC && SC.gaps >= 3) out.push(['', `Circa ${fmt(SC.gaps)} posti vuoti nel campo`, `Dalla foto risultano zone senza pianta dove il sesto ne prevede una (cerchi rossi in Campo). Rimpiazzarle è un investimento lento ma porta la produzione per ettaro dove dovrebbe essere.`]);
+  if (SC?.terr && SC.terr.slope >= 8) out.push(['', 'Campo in pendenza', `Pendenza di circa ${fmt(SC.terr.slope)}%: con l'erba tra le file e lavorazioni lungo le curve di livello si riduce l'erosione e l'acqua piovana resta nel terreno.`]);
   if (f.plants && ha) {
     const dens = f.plants / ha;
     if (dens < 120) out.push(['', 'Densità bassa', `${fmt(dens)} piante per ettaro. Dove ci sono fallanze si può valutare di rimpiazzare le piante mancanti: è un investimento lento ma aumenta la produzione per ettaro.`]);
@@ -880,7 +1010,7 @@ function showTab(k) {
 }
 $('#tabs').onclick = e => { const k = e.target.dataset.t; if (k) showTab(k); };
 
-function renderAll() { renderFieldSel(); renderField(); renderMonth(); renderNdvi(); renderWater(); renderPrev(); renderTasks(); renderAdvice(); setDrawUI(); drawField(); }
+function renderAll() { renderFieldSel(); renderField(); renderScan(); renderMonth(); renderNdvi(); renderWater(); renderPrev(); renderTasks(); renderAdvice(); setDrawUI(); drawField(); }
 renderAll(); fitField();
 let t0 = 'campo'; try { t0 = localStorage.getItem(KEY + '.tab') || 'campo'; } catch (e) {}
 showTab(TABS.some(t => t[0] === t0) ? t0 : 'campo');
