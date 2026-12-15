@@ -49,6 +49,10 @@ header button{background:var(--oil);color:#1d2410;flex:none}
 .mapbar.top{top:10px}.mapbar.bot{bottom:10px}
 .mapbar input{flex:1;min-width:160px;box-shadow:0 2px 8px #0005}
 .mapbar button{box-shadow:0 2px 8px #0005}
+#sugg{position:absolute;z-index:700;top:60px;left:10px;right:10px;background:var(--bg);border-radius:12px;box-shadow:0 6px 20px #0006;max-height:42vh;overflow:auto;display:none}
+#sugg button{display:block;width:100%;text-align:left;background:transparent;color:var(--ink);border-radius:0;border-bottom:1px solid var(--line);padding:8px 14px;min-height:52px;font-weight:400}
+#sugg button[aria-selected=true]{background:var(--soft)}
+#sugg b{font-weight:600}#sugg small{display:block;color:var(--mut);font-size:13px;line-height:1.3}
 #hint{position:absolute;z-index:500;top:64px;left:10px;right:10px;background:#000b;color:#fff;border-radius:10px;padding:8px 12px;font-size:14px;display:none}
 #legend{position:absolute;z-index:500;right:10px;bottom:64px;background:#000b;color:#fff;border-radius:10px;padding:8px 10px;font-size:13px;display:none}
 img.px{image-rendering:pixelated}
@@ -57,10 +61,11 @@ img.px{image-rendering:pixelated}
 <div id="mapWrap">
   <div id="map"></div>
   <form class="mapbar top" id="searchForm">
-    <input id="q" placeholder="Cerca paese o contrada (es. Castelvetrano)" aria-label="Cerca località">
+    <input id="q" placeholder="Paese, contrada, via o coordinate" aria-label="Cerca località" autocomplete="off" role="combobox" aria-controls="sugg" aria-expanded="false">
     <button type="submit">Cerca</button>
     <button type="button" class="alt" id="locBtn" aria-label="La mia posizione">◎</button>
   </form>
+  <div id="sugg" role="listbox"></div>
   <div id="hint"></div>
   <div id="legend"></div>
   <div class="mapbar bot">
@@ -305,14 +310,56 @@ $('#doneBtn').onclick = () => {
   if (draft.length >= 3) { const f = field(); f.pts = draft; delete R[f.id]; save(); }
   hint(''); setDrawUI(); drawField(); renderAll();
 };
+/* ricerca con completamento automatico (Photon, dati OpenStreetMap: comuni, frazioni, contrade, vie) */
+const TYPEIT = { city: 'Comune', town: 'Comune', village: 'Paese', hamlet: 'Frazione', locality: 'Località', isolated_dwelling: 'Casa isolata', farm: 'Masseria', suburb: 'Quartiere', neighbourhood: 'Quartiere', quarter: 'Quartiere', street: 'Via', house: 'Indirizzo', county: 'Provincia', state: 'Regione', district: 'Zona', peak: 'Monte', water: 'Acqua' };
+let sugg = [], sel = -1, sTimer = null, sSeq = 0;
+const SG = $('#sugg');
+function closeSugg() { SG.style.display = 'none'; SG.innerHTML = ''; sugg = []; sel = -1; $('#q').setAttribute('aria-expanded', 'false'); }
+function sLabel(p) {
+  const title = p.name || [p.street, p.housenumber].filter(Boolean).join(' ') || p.city || '';
+  const ctx = []; [p.street && p.name ? p.street : null, p.locality, p.district, p.city, p.county, p.state].forEach(v => { if (v && v !== title && !ctx.includes(v)) ctx.push(v); });
+  const kind = TYPEIT[p.osm_value] || TYPEIT[p.type] || '';
+  return { title, sub: [kind, ...ctx].filter(Boolean).join(' · ') };
+}
+function showSugg() {
+  if (!sugg.length) { closeSugg(); return; }
+  SG.innerHTML = sugg.map((f, i) => { const l = sLabel(f.properties); return `<button type="button" role="option" data-i="${i}" aria-selected="${i === sel}"><b>${esc(l.title)}</b><small>${esc(l.sub)}</small></button>`; }).join('');
+  SG.style.display = 'block'; $('#q').setAttribute('aria-expanded', 'true'); hint('');
+}
+const coordRe = /^\s*(-?\d{1,2}[.,]\d+)\s*[,; ]\s*(-?\d{1,3}[.,]\d+)\s*$/;
+async function querySugg(q) {
+  const my = ++sSeq, c = map.getCenter();
+  try {
+    const r = await fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=8&lat=${c.lat.toFixed(4)}&lon=${c.lng.toFixed(4)}&bbox=6.5,35.2,18.8,47.2`);
+    const j = await r.json(); if (my !== sSeq) return;
+    sugg = (j.features || []).filter(f => f.geometry?.coordinates); sel = -1; showSugg();
+    if (!sugg.length) hint('Nessun risultato: prova con il nome del comune.');
+  } catch (e) { if (my === sSeq) hint('Ricerca non riuscita: controlla la connessione.'); }
+}
+function goTo(f) {
+  const p = f.properties, [lon, lat] = f.geometry.coordinates; closeSugg(); $('#q').value = sLabel(p).title; $('#q').blur();
+  if (p.extent && !['house', 'street'].includes(p.osm_value)) { const [w, n, e, s2] = p.extent; map.fitBounds([[s2, w], [n, e]], { maxZoom: 17 }); }
+  else { const z = { house: 19, street: 18, isolated_dwelling: 18, farm: 18, locality: 16, hamlet: 16, neighbourhood: 16, suburb: 15, village: 15, town: 14, city: 13 }[p.osm_value] || 16; map.setView([lat, lon], z); }
+}
+$('#q').addEventListener('input', () => {
+  const q = $('#q').value.trim(); clearTimeout(sTimer);
+  if (coordRe.test(q) || q.length < 3) { sSeq++; closeSugg(); return; }
+  sTimer = setTimeout(() => querySugg(q), 280);
+});
+$('#q').addEventListener('keydown', e => {
+  if (!sugg.length) return;
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); sel = (sel + (e.key === 'ArrowDown' ? 1 : -1) + sugg.length) % sugg.length; showSugg(); }
+  else if (e.key === 'Escape') closeSugg();
+});
+$('#q').addEventListener('blur', () => setTimeout(closeSugg, 250));
+SG.addEventListener('pointerdown', e => e.preventDefault());
+SG.addEventListener('click', e => { const b = e.target.closest('[data-i]'); if (b) goTo(sugg[+b.dataset.i]); });
 $('#searchForm').onsubmit = async e => {
   e.preventDefault(); const q = $('#q').value.trim(); if (!q) return;
-  hint('Cerco…');
-  try {
-    const r = await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=it&q=' + encodeURIComponent(q));
-    const j = await r.json();
-    if (j[0]) { map.setView([+j[0].lat, +j[0].lon], 16); hint(''); } else hint('Località non trovata. Prova con il nome del comune.');
-  } catch (err) { hint('Ricerca non riuscita: controlla la connessione.'); }
+  const m = q.match(coordRe);
+  if (m) { closeSugg(); map.setView([parseFloat(m[1].replace(',', '.')), parseFloat(m[2].replace(',', '.'))], 18); $('#q').blur(); return; }
+  if (sugg.length) { goTo(sugg[Math.max(0, sel)]); return; }
+  clearTimeout(sTimer); hint('Cerco…'); await querySugg(q); if (sugg.length) goTo(sugg[0]);
 };
 $('#locBtn').onclick = () => {
   if (!navigator.geolocation) return hint('Posizione non disponibile.');
