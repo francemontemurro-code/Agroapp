@@ -1,0 +1,629 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#3f4f1c">
+<title>Oliveto</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#10140a);--ink:light-dark(#1d2410,#eef2e2);--soft:light-dark(#f2f4ea,#1b2212);--line:light-dark(#dfe4d0,#2c361d);--olive:#3f4f1c;--leaf:#6b8e23;--oil:#e2b20f;--red:#c8372d;--mut:light-dark(#5d6650,#a8b296)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Figtree,system-ui,sans-serif;overflow-x:clip;padding-bottom:env(safe-area-inset-bottom)}
+h2{font-size:24px;line-height:1.1;margin:4px 0 10px}h3{font-size:18px;margin:18px 0 6px}
+button,select,input,textarea{font:inherit;font-size:16px}
+button{min-height:44px;border:0;border-radius:10px;padding:0 14px;background:var(--olive);color:#fff;font-weight:600;cursor:pointer}
+button.alt{background:var(--soft);color:var(--ink);border:1px solid var(--line)}
+button:disabled{opacity:.45}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--oil);outline-offset:2px}
+input,select,textarea{min-height:44px;border:1px solid var(--line);border-radius:10px;padding:8px 10px;background:var(--bg);color:var(--ink);width:100%}
+.mut{color:var(--mut);font-size:14px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.card{background:var(--soft);border-radius:14px;padding:14px 16px;margin:10px 0}
+.big{font-size:34px;font-weight:800;line-height:1}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{background:var(--olive);color:#fff;padding:calc(10px + env(safe-area-inset-top)) 14px 10px;display:flex;gap:10px;align-items:center}
+header h1{font-size:22px;font-weight:800;margin:0;flex:none}
+header select{flex:1;min-height:40px;background:#fff2;color:#fff;border-color:#fff4}
+header select option{color:#000}
+header button{background:var(--oil);color:#1d2410;flex:none}
+</style>
+<header>
+  <h1>Oliveto</h1>
+  <select id="fieldSel" aria-label="Campo"></select>
+  <button id="newField" aria-label="Nuovo campo">+ Campo</button>
+</header>
+
+<style>
+#mapWrap{position:relative;height:52vh;min-height:300px}
+#map{position:absolute;inset:0;background:#2b3320}
+.mapbar{position:absolute;z-index:500;left:10px;right:10px;display:flex;gap:6px;flex-wrap:wrap}
+.mapbar.top{top:10px}.mapbar.bot{bottom:10px}
+.mapbar input{flex:1;min-width:160px;box-shadow:0 2px 8px #0005}
+.mapbar button{box-shadow:0 2px 8px #0005}
+#hint{position:absolute;z-index:500;top:64px;left:10px;right:10px;background:#000b;color:#fff;border-radius:10px;padding:8px 12px;font-size:14px;display:none}
+#legend{position:absolute;z-index:500;right:10px;bottom:64px;background:#000b;color:#fff;border-radius:10px;padding:8px 10px;font-size:13px;display:none}
+img.px{image-rendering:pixelated}
+#legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+</style>
+<div id="mapWrap">
+  <div id="map"></div>
+  <form class="mapbar top" id="searchForm">
+    <input id="q" placeholder="Cerca paese o contrada (es. Castelvetrano)" aria-label="Cerca località">
+    <button type="submit">Cerca</button>
+    <button type="button" class="alt" id="locBtn" aria-label="La mia posizione">◎</button>
+  </form>
+  <div id="hint"></div>
+  <div id="legend"></div>
+  <div class="mapbar bot">
+    <button id="drawBtn">Disegna il campo</button>
+    <button id="undoBtn" class="alt" hidden>Annulla punto</button>
+    <button id="doneBtn" hidden>Fatto</button>
+    <button id="layerBtn" class="alt" hidden>Nascondi vigore</button>
+  </div>
+</div>
+
+<style>
+nav{display:flex;overflow-x:auto;gap:4px;padding:8px 10px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:600}
+nav button{flex:none;background:transparent;color:var(--mut);min-height:40px}
+nav button[aria-selected=true]{background:var(--olive);color:#fff}
+main{max-width:860px;margin:0 auto;padding:8px 16px 40px}
+section[hidden]{display:none}
+.bars{display:grid;gap:6px;margin-top:8px}
+.bar{display:grid;grid-template-columns:4em minmax(0,1fr) 5.5em;gap:8px;align-items:center;font-size:14px}
+.bar .t{height:16px;border-radius:4px;background:var(--line);position:relative;overflow:hidden}
+.bar .t span{position:absolute;inset:0 auto 0 0;border-radius:4px}
+.days{display:grid;grid-template-columns:repeat(auto-fill,minmax(64px,1fr));gap:6px}
+.day{border-radius:10px;padding:6px;text-align:center;font-size:13px;color:#fff}
+.lvl0{background:#5f8f3a}.lvl1{background:#d19a00}.lvl2{background:var(--red)}
+.tip{border-left:5px solid var(--oil);padding:10px 14px;background:var(--soft);border-radius:0 12px 12px 0;margin:10px 0}
+.tip.hi{border-color:var(--red)}.tip.ok{border-color:var(--leaf)}
+.tip b{display:block}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.entry{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;padding:10px 0;border-bottom:1px solid var(--line);align-items:start}
+.entry button{min-height:36px;padding:0 10px}
+svg text{fill:var(--mut);font-size:12px}
+.prog{height:6px;background:var(--line);border-radius:3px;overflow:hidden;margin:8px 0}
+.prog span{display:block;height:100%;background:var(--leaf);width:0}
+label{display:block;font-size:14px;color:var(--mut);margin-top:10px}
+</style>
+<nav role="tablist" id="tabs"></nav>
+<main>
+
+<section id="t-campo">
+  <h2 id="fieldTitle">Il tuo campo</h2>
+  <p class="mut" id="fieldInfo">Cerca la zona sulla mappa, tocca "Disegna il campo" e tocca gli angoli del terreno uno dopo l'altro. Poi premi "Fatto".</p>
+  <div class="grid2">
+    <div><label for="fName">Nome del campo</label><input id="fName" placeholder="Es. Uliveto contrada Bosco"></div>
+    <div><label for="fPlants">Numero di piante</label><input id="fPlants" type="number" inputmode="numeric" min="0"></div>
+    <div><label for="fVar">Varietà</label><input id="fVar" placeholder="Es. Nocellara, Biancolilla, Cerasuola"></div>
+    <div><label for="fAge">Età media piante (anni)</label><input id="fAge" type="number" inputmode="numeric" min="0"></div>
+    <div><label for="fIrr">Irrigazione</label><select id="fIrr"><option value="no">No, solo pioggia</option><option value="soccorso">Solo di soccorso</option><option value="goccia">Sì, a goccia</option></select></div>
+    <div><label for="fYield">Raccolto medio (quintali)</label><input id="fYield" type="number" inputmode="decimal" min="0"></div>
+  </div>
+  <div class="row" style="margin-top:14px"><button id="saveField">Salva dati</button><button id="delField" class="alt">Elimina campo</button></div>
+  <h3>Questo mese nell'oliveto</h3>
+  <div id="monthTips"></div>
+</section>
+
+<section id="t-vigore" hidden>
+  <h2>Vigore delle piante dal satellite</h2>
+  <p class="mut">Immagini Sentinel-2 (Copernicus, gratuite), quadrati da 10 metri. Si vedono le zone del campo, non il singolo albero. L'analisi scarica qualche MB per immagine: meglio col Wi-Fi.</p>
+  <button id="ndviBtn">Analizza ultimi 12 mesi</button>
+  <div class="prog" id="ndviProg" hidden><span></span></div>
+  <p class="mut" id="ndviStatus"></p>
+  <div id="ndviOut"></div>
+</section>
+
+<section id="t-acqua" hidden>
+  <h2>Acqua: quanta ne è mancata</h2>
+  <p class="mut">Pioggia e evaporazione degli ultimi 12 mesi nel punto esatto del campo (Open-Meteo), confrontate con quanto consuma un oliveto adulto.</p>
+  <button id="waterBtn">Calcola bilancio idrico</button>
+  <p class="mut" id="waterStatus"></p>
+  <div id="waterOut"></div>
+</section>
+
+<section id="t-mosca" hidden>
+  <h2>Mosca e malattie: i prossimi 10 giorni</h2>
+  <p class="mut">Stima dal meteo previsto. Non sostituisce le trappole né il bollettino fitosanitario della Regione: serve a sapere quando guardare con più attenzione.</p>
+  <button id="flyBtn">Aggiorna previsioni</button>
+  <p class="mut" id="flyStatus"></p>
+  <div id="flyOut"></div>
+</section>
+
+<section id="t-diario" hidden>
+  <h2>Diario dei lavori</h2>
+  <p class="mut">Segna cosa fai e quanto raccogli. Dopo un paio d'anni si vede cosa ha funzionato davvero.</p>
+  <form id="diaryForm" class="grid2">
+    <div><label for="dDate">Data</label><input id="dDate" type="date" required></div>
+    <div><label for="dType">Lavoro</label><select id="dType"></select></div>
+    <div><label for="dQty">Quantità (kg raccolti, litri, ore…)</label><input id="dQty" type="number" inputmode="decimal" step="any"></div>
+    <div><label for="dCost">Costo (€)</label><input id="dCost" type="number" inputmode="decimal" step="any"></div>
+    <div style="grid-column:1/-1"><label for="dNote">Note (zona, prodotto, osservazioni)</label><input id="dNote"></div>
+    <div><button type="submit" style="margin-top:10px;width:100%">Aggiungi</button></div>
+  </form>
+  <h3>Raccolto per anno</h3>
+  <div id="harvest" class="bars"></div>
+  <h3>Registro</h3>
+  <div id="diaryList"></div>
+  <h3>Copia di sicurezza</h3>
+  <p class="mut">I dati restano solo su questo telefono. Copia il testo e salvalo in una nota, poi incollalo qui per ripristinarlo.</p>
+  <div class="row"><button id="copyBk" class="alt">Copia dati</button><button id="restBk" class="alt">Ripristina</button></div>
+  <textarea id="bkText" rows="3" placeholder="Incolla qui la copia per ripristinarla" style="margin-top:8px"></textarea>
+  <p class="mut" id="bkMsg"></p>
+</section>
+
+<section id="t-consigli" hidden>
+  <h2>Dove agire e dove investire</h2>
+  <p class="mut">Priorità calcolate dalle analisi fatte (vigore, acqua, mosca, diario). Più analisi fai, più i consigli sono precisi. Da discutere con l'agronomo.</p>
+  <div id="advice"></div>
+</section>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/proj4js/2.11.0/proj4.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/geotiff@2.1.3/dist-browser/geotiff.js"></script>
+<script>
+{
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const MESI = ['gen','feb','mar','apr','mag','giu','lug','ago','set','ott','nov','dic'];
+const pad = n => String(n).padStart(2,'0');
+const ymd = d => `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+const addDays = (d,n) => { const x = new Date(d); x.setDate(x.getDate()+n); return x; };
+const fmt = (n,d=0) => Number(n).toLocaleString('it-IT',{maximumFractionDigits:d,minimumFractionDigits:d});
+
+/* ---------- stato ---------- */
+const KEY = 'oliveto.v1';
+let S = { fields: [], cur: null, diary: [] };
+try { const raw = localStorage.getItem(KEY); if (raw) S = Object.assign(S, JSON.parse(raw)); } catch(e) {}
+const R = {}; // risultati analisi per campo (in memoria): R[id] = {ndvi, water, fly}
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch(e) {} };
+const field = () => S.fields.find(f => f.id === S.cur);
+const res = () => { const f = field(); if (!f) return {}; return R[f.id] || (R[f.id] = {}); };
+if (!S.fields.length) { S.fields.push({ id: 'c' + Date.now(), name: 'Campo 1', pts: [] }); S.cur = S.fields[0].id; save(); }
+if (!field()) S.cur = S.fields[0].id;
+
+/* ---------- geometria ---------- */
+function areaHa(pts) {
+  if (pts.length < 3) return 0;
+  const R0 = 6378137, rad = Math.PI/180; let a = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const [la1, lo1] = pts[i], [la2, lo2] = pts[(i+1) % pts.length];
+    a += (lo2 - lo1) * rad * (2 + Math.sin(la1*rad) + Math.sin(la2*rad));
+  }
+  return Math.abs(a * R0 * R0 / 2) / 10000;
+}
+const centroid = pts => [pts.reduce((s,p)=>s+p[0],0)/pts.length, pts.reduce((s,p)=>s+p[1],0)/pts.length];
+function inPoly(x, y, poly) {
+  let c = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [xi, yi] = poly[i], [xj, yj] = poly[j];
+    if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c;
+  }
+  return c;
+}
+
+/* ---------- mappa ---------- */
+const map = L.map('map', { zoomControl: false, attributionControl: true }).setView([37.6, 14.1], 8);
+L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, attribution: 'Immagini Esri, Maxar, Earthstar' }).addTo(map);
+L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19 }).addTo(map);
+let poly = null, vtx = L.layerGroup().addTo(map), overlay = null, drawing = false, draft = [];
+
+function drawField() {
+  if (poly) map.removeLayer(poly); vtx.clearLayers();
+  const pts = drawing ? draft : (field()?.pts || []);
+  if (pts.length >= 2) poly = L.polygon(pts, { color: '#e2b20f', weight: 3, fillOpacity: drawing ? .15 : .05 }).addTo(map);
+  else poly = null;
+  if (drawing) pts.forEach(p => L.circleMarker(p, { radius: 6, color: '#fff', weight: 2, fillColor: '#e2b20f', fillOpacity: 1 }).addTo(vtx));
+}
+function fitField() { const f = field(); if (f && f.pts.length >= 3) map.fitBounds(L.latLngBounds(f.pts), { padding: [30, 30], maxZoom: 18 }); }
+function hint(t) { const h = $('#hint'); h.textContent = t || ''; h.style.display = t ? 'block' : 'none'; }
+function setDrawUI() {
+  $('#drawBtn').hidden = drawing; $('#undoBtn').hidden = !drawing; $('#doneBtn').hidden = !drawing;
+  $('#drawBtn').textContent = (field()?.pts.length >= 3) ? 'Ridisegna il campo' : 'Disegna il campo';
+}
+map.on('click', e => {
+  if (!drawing) return;
+  draft.push([+e.latlng.lat.toFixed(6), +e.latlng.lng.toFixed(6)]);
+  drawField();
+  hint(draft.length < 3 ? `Punti: ${draft.length}. Tocca il prossimo angolo del campo.` : `Punti: ${draft.length} · ${fmt(areaHa(draft),2)} ettari. Continua o premi Fatto.`);
+});
+$('#drawBtn').onclick = () => {
+  drawing = true; draft = []; removeOverlay(); setDrawUI(); drawField();
+  if (map.getZoom() < 15) hint('Avvicinati prima al campo (zoom), poi tocca gli angoli uno dopo l\'altro.');
+  else hint('Tocca gli angoli del campo uno dopo l\'altro.');
+};
+$('#undoBtn').onclick = () => { draft.pop(); drawField(); hint(`Punti: ${draft.length}`); };
+$('#doneBtn').onclick = () => {
+  if (draft.length && draft.length < 3) { hint('Servono almeno 3 punti.'); return; }
+  drawing = false;
+  if (draft.length >= 3) { const f = field(); f.pts = draft; delete R[f.id]; save(); }
+  hint(''); setDrawUI(); drawField(); renderAll();
+};
+$('#searchForm').onsubmit = async e => {
+  e.preventDefault(); const q = $('#q').value.trim(); if (!q) return;
+  hint('Cerco…');
+  try {
+    const r = await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=it&q=' + encodeURIComponent(q));
+    const j = await r.json();
+    if (j[0]) { map.setView([+j[0].lat, +j[0].lon], 16); hint(''); } else hint('Località non trovata. Prova con il nome del comune.');
+  } catch (err) { hint('Ricerca non riuscita: controlla la connessione.'); }
+};
+$('#locBtn').onclick = () => {
+  if (!navigator.geolocation) return hint('Posizione non disponibile.');
+  hint('Cerco la tua posizione…');
+  navigator.geolocation.getCurrentPosition(p => { map.setView([p.coords.latitude, p.coords.longitude], 17); hint(''); },
+    () => hint('Posizione non concessa. Puoi cercare il paese nella barra.'), { enableHighAccuracy: true, timeout: 15000 });
+};
+function removeOverlay() { if (overlay) { map.removeLayer(overlay); overlay = null; } $('#legend').style.display = 'none'; $('#layerBtn').hidden = true; }
+$('#layerBtn').onclick = () => {
+  if (!overlay) return;
+  if (map.hasLayer(overlay)) { map.removeLayer(overlay); $('#layerBtn').textContent = 'Mostra vigore'; $('#legend').style.display = 'none'; }
+  else { overlay.addTo(map); $('#layerBtn').textContent = 'Nascondi vigore'; $('#legend').style.display = 'block'; }
+};
+
+/* ---------- campi ---------- */
+function renderFieldSel() {
+  $('#fieldSel').innerHTML = S.fields.map(f => `<option value="${esc(f.id)}"${f.id === S.cur ? ' selected' : ''}>${esc(f.name || 'Campo')}</option>`).join('');
+}
+$('#fieldSel').onchange = e => { S.cur = e.target.value; save(); removeOverlay(); drawing = false; hint(''); renderAll(); fitField(); };
+$('#newField').onclick = () => {
+  const f = { id: 'c' + Date.now(), name: 'Campo ' + (S.fields.length + 1), pts: [] };
+  S.fields.push(f); S.cur = f.id; save(); removeOverlay(); renderAll(); showTab('campo');
+  $('#drawBtn').click();
+};
+$('#saveField').onclick = () => {
+  const f = field();
+  Object.assign(f, { name: $('#fName').value.trim() || f.name, plants: +$('#fPlants').value || null, variety: $('#fVar').value.trim(),
+    age: +$('#fAge').value || null, irr: $('#fIrr').value, yieldQ: +$('#fYield').value || null });
+  save(); renderAll(); $('#saveField').textContent = 'Salvato ✓'; setTimeout(() => $('#saveField').textContent = 'Salva dati', 1500);
+};
+let delArm = false;
+$('#delField').onclick = () => {
+  if (!delArm) { delArm = true; $('#delField').textContent = 'Tocca di nuovo per eliminare'; setTimeout(() => { delArm = false; $('#delField').textContent = 'Elimina campo'; }, 3000); return; }
+  delArm = false; $('#delField').textContent = 'Elimina campo';
+  S.fields = S.fields.filter(f => f.id !== S.cur);
+  if (!S.fields.length) S.fields.push({ id: 'c' + Date.now(), name: 'Campo 1', pts: [] });
+  S.cur = S.fields[0].id; save(); removeOverlay(); renderAll(); fitField();
+};
+function renderField() {
+  const f = field(); const ha = areaHa(f.pts || []);
+  $('#fieldTitle').textContent = f.name || 'Il tuo campo';
+  $('#fName').value = f.name || ''; $('#fPlants').value = f.plants || ''; $('#fVar').value = f.variety || '';
+  $('#fAge').value = f.age || ''; $('#fIrr').value = f.irr || 'no'; $('#fYield').value = f.yieldQ || '';
+  if (f.pts?.length >= 3) {
+    const dens = f.plants ? Math.round(f.plants / ha) : null;
+    $('#fieldInfo').innerHTML = `<span class="big">${fmt(ha, 2)}</span> ettari${dens ? ` · ${fmt(dens)} piante per ettaro` : ''}${f.plants && f.yieldQ ? ` · ${fmt(f.yieldQ * 100 / f.plants, 1)} kg per pianta` : ''}`;
+  } else $('#fieldInfo').textContent = 'Cerca la zona sulla mappa, tocca "Disegna il campo" e tocca gli angoli del terreno uno dopo l\'altro. Poi premi "Fatto".';
+}
+
+/* ---------- calendario ---------- */
+const CAL = [
+  ['Potatura dopo la raccolta, evitando i giorni di gelo.', 'Controlla scoli e canalette: l\'acqua ferma d\'inverno indebolisce le radici.'],
+  ['Potatura e bruciatura o trinciatura dei residui.', 'Dopo la potatura un trattamento rameico protegge i tagli da occhio di pavone e rogna.', 'Concimazione di fondo, meglio se guidata da un\'analisi del terreno.'],
+  ['Concimazione azotata alla ripresa vegetativa.', 'Con piogge e 10–20 °C l\'occhio di pavone è favorito: controlla le foglie.'],
+  ['Sfalcia o lavora l\'erba tra le file: in primavera secca ruba acqua agli ulivi.', 'Compaiono le mignole (boccioli dei fiori).'],
+  ['Fioritura: niente trattamenti sui fiori.', 'Se la primavera è secca, un\'irrigazione ora aiuta l\'allegagione.'],
+  ['Allegagione: si decide quante olive restano.', 'Metti le trappole per la mosca (gialle o a feromoni) per contare le catture ogni settimana.'],
+  ['Indurimento del nocciolo: è la fase in cui l\'ulivo sopporta meglio la sete.', 'Controlla le trappole: con oltre 34 °C la mosca rallenta.'],
+  ['Controllo settimanale delle trappole e di qualche oliva per le punture.', 'Se puoi irrigare, ad agosto e settembre ogni litro rende di più.'],
+  ['Le olive si ingrossano e si forma l\'olio: fase critica per l\'acqua.', 'Con il fresco e l\'umidità la mosca riparte forte: controlli frequenti.'],
+  ['Invaiatura: per un olio di qualità si raccoglie presto.', 'Mosca ancora attiva fino alla raccolta.', 'Prepara reti, cassette e la prenotazione al frantoio.'],
+  ['Raccolta: porta le olive al frantoio entro 24–48 ore, in cassette areate.', 'Annota nel diario i kg raccolti e la resa in olio.'],
+  ['Finisci la raccolta e fai il bilancio dell\'anno nel diario.', 'Trattamento rameico dopo la raccolta contro le malattie delle foglie.'],
+];
+function renderMonth() {
+  const m = new Date().getMonth();
+  $('#monthTips').innerHTML = `<div class="card"><b>${MESI[m].toUpperCase()}</b><ul style="margin:6px 0 0;padding-left:20px">${CAL[m].map(t => `<li>${esc(t)}</li>`).join('')}</ul></div>
+  <p class="mut">Il mese prossimo (${MESI[(m + 1) % 12]}): ${esc(CAL[(m + 1) % 12][0])}</p>`;
+}
+
+/* ---------- satellite: vigore ---------- */
+const STAC = 'https://earth-search.aws.element84.com/v1/search';
+function scaleOff(asset, item) {
+  const rb = asset && asset['raster:bands'] && asset['raster:bands'][0];
+  if (rb && rb.scale != null) return [rb.scale, rb.offset || 0];
+  const base = parseFloat(item.properties['s2:processing_baseline'] || '0');
+  const late = item.properties.datetime >= '2022-01-25';
+  return [1e-4, (base >= 4 || late) ? -0.1 : 0];
+}
+function epsgOf(item) {
+  const p = item.properties;
+  const c = p['proj:epsg'] || (p['proj:code'] ? +String(p['proj:code']).split(':')[1] : null);
+  return c || ((p['mgrs:utm_zone'] ? 32600 + +p['mgrs:utm_zone'] : null));
+}
+const tiffCache = {};
+async function band(href, bb) { // bb in UTM [minx,miny,maxx,maxy]
+  const tiff = tiffCache[href] || (tiffCache[href] = await GeoTIFF.fromUrl(href));
+  const img = await tiff.getImage();
+  const [ox, , , oy] = img.getBoundingBox(); const [rx, ry] = img.getResolution(); const r = Math.abs(rx);
+  const W = img.getWidth(), H = img.getHeight();
+  let x0 = Math.floor((bb[0] - ox) / r) - 1, x1 = Math.ceil((bb[2] - ox) / r) + 1;
+  let y0 = Math.floor((oy - bb[3]) / r) - 1, y1 = Math.ceil((oy - bb[1]) / r) + 1;
+  x0 = Math.max(0, x0); y0 = Math.max(0, y0); x1 = Math.min(W, x1); y1 = Math.min(H, y1);
+  if (x1 <= x0 || y1 <= y0) return null;
+  const [data] = await img.readRasters({ window: [x0, y0, x1, y1] });
+  return { data, w: x1 - x0, h: y1 - y0, ox: ox + x0 * r, oy: oy - y0 * r, r };
+}
+const at = (b, x, y) => { const i = Math.floor((x - b.ox) / b.r), j = Math.floor((b.oy - y) / b.r); return (i < 0 || j < 0 || i >= b.w || j >= b.h) ? null : b.data[j * b.w + i]; };
+
+async function analyseScene(item, pts, withMap) {
+  const epsg = epsgOf(item); if (!epsg) return null;
+  const zone = epsg % 100, south = epsg >= 32700;
+  const def = `+proj=utm +zone=${zone}${south ? ' +south' : ''} +datum=WGS84 +units=m +no_defs`;
+  const P = pts.map(([la, lo]) => proj4('EPSG:4326', def, [lo, la]));
+  const bb = [Math.min(...P.map(p => p[0])), Math.min(...P.map(p => p[1])), Math.max(...P.map(p => p[0])), Math.max(...P.map(p => p[1]))];
+  const A = item.assets;
+  const [red, nir, scl] = await Promise.all([band(A.red.href, bb), band(A.nir.href, bb), band(A.scl.href, bb)]);
+  if (!red || !nir || !scl) return null;
+  const sw = withMap && A.swir16 ? await band(A.swir16.href, bb) : null;
+  const [sr, orr] = scaleOff(A.red, item), [sn, on] = scaleOff(A.nir, item), [ss, os] = sw ? scaleOff(A.swir16, item) : [0, 0];
+  const vals = [], ndmi = []; let inside = 0; const pix = new Float32Array(red.w * red.h).fill(NaN);
+  for (let j = 0; j < red.h; j++) for (let i = 0; i < red.w; i++) {
+    const x = red.ox + (i + .5) * red.r, y = red.oy - (j + .5) * red.r;
+    if (!inPoly(x, y, P)) continue; inside++;
+    const c = at(scl, x, y); if (c !== 4 && c !== 5) continue; // 4 vegetazione, 5 suolo nudo
+    const rv = red.data[j * red.w + i] * sr + orr, nv = nir.data[j * nir.w + i] * sn + on;
+    if (rv + nv <= 0) continue;
+    const v = (nv - rv) / (nv + rv); vals.push(v); pix[j * red.w + i] = v;
+    if (sw) { const s = at(sw, x, y); if (s != null) { const sv = s * ss + os; if (nv + sv > 0) ndmi.push((nv - sv) / (nv + sv)); } }
+  }
+  if (!inside || vals.length / inside < 0.6) return { bad: true, inside };
+  const mean = vals.reduce((a, b) => a + b, 0) / vals.length;
+  const out = { date: item.properties.datetime.slice(0, 10), mean, n: vals.length, ndmi: ndmi.length ? ndmi.reduce((a, b) => a + b, 0) / ndmi.length : null };
+  if (withMap) {
+    const lo = mean * 0.85, hi = mean * 1.1; // zone relative alla media del campo
+    let weak = 0; vals.forEach(v => { if (v < lo) weak++; });
+    // ridisegna in griglia lat/lon così la mappa combacia col campo
+    const corners = [[red.ox, red.oy], [red.ox + red.w * red.r, red.oy], [red.ox, red.oy - red.h * red.r], [red.ox + red.w * red.r, red.oy - red.h * red.r]]
+      .map(c => proj4(def, 'EPSG:4326', c));
+    const west = Math.min(...corners.map(c => c[0])), east = Math.max(...corners.map(c => c[0]));
+    const south = Math.min(...corners.map(c => c[1])), north = Math.max(...corners.map(c => c[1]));
+    const OW = red.w * 3, OH = red.h * 3;
+    const cv = document.createElement('canvas'); cv.width = OW; cv.height = OH;
+    const cx = cv.getContext('2d'), im = cx.createImageData(OW, OH);
+    for (let v = 0; v < OH; v++) for (let u = 0; u < OW; u++) {
+      const [x, y] = proj4('EPSG:4326', def, [west + (u + .5) / OW * (east - west), north - (v + .5) / OH * (north - south)]);
+      const i = Math.floor((x - red.ox) / red.r), j = Math.floor((red.oy - y) / red.r);
+      if (i < 0 || j < 0 || i >= red.w || j >= red.h) continue;
+      const val = pix[j * red.w + i]; if (isNaN(val)) continue;
+      const col = val < lo ? [200, 55, 45] : val > hi ? [40, 150, 60] : [226, 178, 15];
+      im.data.set([...col, 170], (v * OW + u) * 4);
+    }
+    cx.putImageData(im, 0, 0);
+    out.map = { url: cv.toDataURL(), bounds: [[south, west], [north, east]] };
+    out.weakShare = weak / vals.length;
+  }
+  return out;
+}
+
+$('#ndviBtn').onclick = async () => {
+  const f = field(); if (!f.pts || f.pts.length < 3) { $('#ndviStatus').textContent = 'Prima disegna il campo sulla mappa.'; return; }
+  const btn = $('#ndviBtn'), prog = $('#ndviProg'), st = $('#ndviStatus'), bar = prog.firstElementChild;
+  btn.disabled = true; prog.hidden = false; bar.style.width = '3%'; st.textContent = 'Cerco le immagini satellitari degli ultimi 12 mesi…';
+  try {
+    const end = new Date(), start = addDays(end, -370);
+    const geom = { type: 'Polygon', coordinates: [[...f.pts.map(p => [p[1], p[0]]), [f.pts[0][1], f.pts[0][0]]]] };
+    const body = { collections: ['sentinel-2-l2a'], intersects: geom, datetime: `${ymd(start)}T00:00:00Z/${ymd(end)}T23:59:59Z`, limit: 300 };
+    let r = await fetch(STAC, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...body, query: { 'eo:cloud_cover': { lt: 40 } } }) });
+    if (!r.ok) r = await fetch(STAC, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    if (!r.ok) throw new Error('Catalogo satellitare non raggiungibile (' + r.status + ')');
+    const items = (await r.json()).features.filter(i => (i.properties['eo:cloud_cover'] ?? 100) < 40 && i.assets.red && i.assets.nir && i.assets.scl);
+    if (!items.length) throw new Error('Nessuna immagine senza nuvole trovata.');
+    // 6 periodi da 2 mesi; l'ultimo periodo genera anche la mappa
+    const slots = [];
+    for (let k = 5; k >= 0; k--) { const a = addDays(end, -(k + 1) * 61), b = addDays(end, -k * 61); slots.push(items.filter(i => { const d = new Date(i.properties.datetime); return d >= a && d < b; })); }
+    const series = []; let latest = null, done = 0;
+    for (let s = 0; s < slots.length; s++) {
+      const isLast = s === slots.length - 1;
+      const cands = isLast ? [...slots[s]].sort((a, b) => b.properties.datetime.localeCompare(a.properties.datetime)) : [...slots[s]].sort((a, b) => a.properties['eo:cloud_cover'] - b.properties['eo:cloud_cover']);
+      for (const it of cands.slice(0, 4)) {
+        st.textContent = `Analizzo l'immagine del ${new Date(it.properties.datetime).toLocaleDateString('it-IT')}…`;
+        const o = await analyseScene(it, f.pts, isLast);
+        if (o && !o.bad) { series.push(o); if (isLast) latest = o; break; }
+      }
+      done++; bar.style.width = (done / slots.length * 100) + '%';
+    }
+    if (!latest) { // nessuna scena pulita recente: mappa dalla migliore disponibile
+      const best = [...items].sort((a, b) => b.properties.datetime.localeCompare(a.properties.datetime)).slice(0, 6);
+      for (const it of best) { const o = await analyseScene(it, f.pts, true); if (o && !o.bad) { latest = o; break; } }
+    }
+    if (!series.length && !latest) throw new Error('Le immagini hanno troppe nuvole o il campo è troppo piccolo (servono almeno 2–3 quadrati da 10 m).');
+    res().ndvi = { series, latest };
+    st.textContent = ''; renderNdvi(); showOverlay();
+  } catch (err) { st.textContent = 'Analisi non riuscita: ' + err.message; }
+  btn.disabled = false; prog.hidden = true;
+};
+function showOverlay() {
+  const L0 = res().ndvi?.latest; removeOverlay(); if (!L0?.map) return;
+  overlay = L.imageOverlay(L0.map.url, L0.map.bounds, { opacity: .85, className: 'px' }).addTo(map);
+  $('#legend').innerHTML = `<i style="background:#c8372d"></i>Zona più debole<br><i style="background:#e2b20f"></i>Nella media<br><i style="background:#28963c"></i>Più vigorosa<br><span style="opacity:.8">Sentinel-2 · ${esc(new Date(L0.date).toLocaleDateString('it-IT'))}</span>`;
+  $('#legend').style.display = 'block'; $('#layerBtn').hidden = false; $('#layerBtn').textContent = 'Nascondi vigore';
+}
+function vigWord(v) { return v < .25 ? 'basso' : v < .4 ? 'medio-basso' : v < .55 ? 'buono' : 'alto'; }
+function renderNdvi() {
+  const N = res().ndvi; if (!N) { $('#ndviOut').innerHTML = ''; return; }
+  const L0 = N.latest, s = N.series;
+  let html = '';
+  if (L0) html += `<div class="grid2">
+    <div class="card"><div class="mut">Vigore medio (NDVI)</div><div class="big">${fmt(L0.mean, 2)}</div><div>${vigWord(L0.mean)} per un oliveto</div></div>
+    <div class="card"><div class="mut">Zone più deboli</div><div class="big">${fmt((L0.weakShare || 0) * 100)}%</div><div>del campo, in rosso sulla mappa</div></div>
+    ${L0.ndmi != null ? `<div class="card"><div class="mut">Acqua nelle foglie (NDMI)</div><div class="big">${fmt(L0.ndmi, 2)}</div><div>${L0.ndmi < 0 ? 'piante in sete' : L0.ndmi < .15 ? 'un po\' scarsa' : 'buona'}</div></div>` : ''}
+  </div>
+  <p class="mut">Immagine del ${esc(new Date(L0.date).toLocaleDateString('it-IT'))}. In un oliveto tradizionale l'NDVI è spesso tra 0,3 e 0,5 perché il satellite vede anche il terreno tra le chiome: conta il confronto tra zone e nel tempo.</p>`;
+  if (s.length > 1) {
+    const mx = Math.max(.7, ...s.map(o => o.mean));
+    html += `<h3>Andamento nell'anno</h3><div class="bars">${s.map(o => `<div class="bar"><span>${MESI[new Date(o.date).getMonth()]}</span><div class="t"><span style="width:${o.mean / mx * 100}%;background:var(--leaf)"></span></div><span>${fmt(o.mean, 2)}</span></div>`).join('')}</div>
+    <p class="mut">D'estate il valore scende naturalmente (erba secca, piante in riposo). Un calo forte a fine estate rispetto alla primavera indica stress da sete.</p>`;
+  }
+  $('#ndviOut').innerHTML = html;
+}
+
+/* ---------- meteo ---------- */
+const KC = [.5, .5, .65, .6, .55, .5, .45, .45, .55, .6, .65, .5]; // coefficienti colturali ulivo adulto, semplificati
+async function getForecast(lat, lon) {
+  const u = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,relative_humidity_2m_mean,et0_fao_evapotranspiration&past_days=7&forecast_days=10&timezone=Europe%2FRome`;
+  const r = await fetch(u); if (!r.ok) throw new Error('meteo non disponibile'); return (await r.json()).daily;
+}
+$('#waterBtn').onclick = async () => {
+  const f = field(); if (!f.pts || f.pts.length < 3) { $('#waterStatus').textContent = 'Prima disegna il campo sulla mappa.'; return; }
+  const [lat, lon] = centroid(f.pts).map(v => v.toFixed(4));
+  $('#waterBtn').disabled = true; $('#waterStatus').textContent = 'Scarico 12 mesi di meteo…';
+  try {
+    const end = addDays(new Date(), -6), start = addDays(end, -365);
+    const u = `https://archive-api.open-meteo.com/v1/archive?latitude=${lat}&longitude=${lon}&start_date=${ymd(start)}&end_date=${ymd(end)}&daily=precipitation_sum,et0_fao_evapotranspiration,temperature_2m_max&timezone=Europe%2FRome`;
+    const r = await fetch(u); if (!r.ok) throw new Error('archivio meteo non disponibile');
+    const d = (await r.json()).daily;
+    const months = {};
+    d.time.forEach((t, i) => {
+      const k = t.slice(0, 7); const m = months[k] || (months[k] = { rain: 0, et0: 0, hot: 0, m: +t.slice(5, 7) - 1 });
+      m.rain += d.precipitation_sum[i] || 0; m.et0 += d.et0_fao_evapotranspiration[i] || 0; if ((d.temperature_2m_max[i] || 0) >= 35) m.hot++;
+    });
+    const rows = Object.entries(months).map(([k, m]) => { const etc = m.et0 * KC[m.m]; return { k, ...m, etc, def: Math.max(0, etc - 0.75 * m.rain) }; });
+    res().water = { rows, lat, lon };
+    $('#waterStatus').textContent = ''; renderWater();
+  } catch (err) { $('#waterStatus').textContent = 'Calcolo non riuscito: ' + err.message; }
+  $('#waterBtn').disabled = false;
+};
+function renderWater() {
+  const W = res().water; if (!W) { $('#waterOut').innerHTML = ''; return; }
+  const f = field(), ha = areaHa(f.pts), rows = W.rows;
+  const rain = rows.reduce((a, r) => a + r.rain, 0), etc = rows.reduce((a, r) => a + r.etc, 0), def = rows.reduce((a, r) => a + r.def, 0);
+  const hot = rows.reduce((a, r) => a + r.hot, 0);
+  const vol = def * 10 * ha; // 1 mm = 10 m3/ha
+  const mx = Math.max(...rows.map(r => Math.max(r.rain, r.etc)), 1);
+  W.def = def; W.hot = hot;
+  $('#waterOut').innerHTML = `<div class="grid2">
+    <div class="card"><div class="mut">Pioggia in 12 mesi</div><div class="big">${fmt(rain)} mm</div></div>
+    <div class="card"><div class="mut">Consumo dell'oliveto</div><div class="big">${fmt(etc)} mm</div></div>
+    <div class="card"><div class="mut">Acqua mancata</div><div class="big" style="color:${def > 150 ? 'var(--red)' : 'inherit'}">${fmt(def)} mm</div><div>circa ${fmt(vol)} m³ su ${fmt(ha, 2)} ha</div></div>
+    <div class="card"><div class="mut">Giorni sopra 35 °C</div><div class="big">${fmt(hot)}</div></div>
+  </div>
+  <h3>Mese per mese</h3>
+  <p class="mut"><span style="color:#3b82c4">■</span> pioggia · <span style="color:var(--oil)">■</span> consumo delle piante</p>
+  <div class="bars">${rows.map(r => `<div class="bar"><span>${MESI[r.m]} ${r.k.slice(2, 4)}</span><div class="t" style="height:22px"><span style="width:${r.etc / mx * 100}%;background:var(--oil);height:11px;bottom:auto"></span><span style="width:${r.rain / mx * 100}%;background:#3b82c4;top:11px;height:11px"></span></div><span>${r.def > 5 ? '−' + fmt(r.def) + ' mm' : 'ok'}</span></div>`).join('')}</div>
+  <p class="mut">Stima semplificata (FAO-56 con coefficienti medi per ulivo adulto, 75% della pioggia considerata utile). L'ulivo resiste alla siccità: non serve coprire tutto il deficit, anche una parte data tra luglio e settembre di solito migliora la pezzatura e la resa in olio.</p>`;
+}
+
+/* ---------- mosca e malattie ---------- */
+function flyLevel(tmax, tmin, rh) {
+  const t = (tmax + tmin) / 2;
+  if (tmax >= 34 || t < 12) return 0;
+  if (t >= 20 && t <= 28 && rh >= 55) return 2;
+  if (t >= 16 && t <= 31) return 1;
+  return 0;
+}
+$('#flyBtn').onclick = async () => {
+  const f = field(); if (!f.pts || f.pts.length < 3) { $('#flyStatus').textContent = 'Prima disegna il campo sulla mappa.'; return; }
+  const [lat, lon] = centroid(f.pts).map(v => v.toFixed(4));
+  $('#flyBtn').disabled = true; $('#flyStatus').textContent = 'Scarico le previsioni…';
+  try {
+    const d = await getForecast(lat, lon);
+    const days = d.time.map((t, i) => ({ t, tmax: d.temperature_2m_max[i], tmin: d.temperature_2m_min[i], rain: d.precipitation_sum[i] || 0, rh: d.relative_humidity_2m_mean[i] ?? 60 }));
+    days.forEach(x => { x.fly = flyLevel(x.tmax, x.tmin, x.rh); const tm = (x.tmax + x.tmin) / 2; x.leaf = tm >= 10 && tm <= 24 && (x.rain >= 1 || x.rh >= 85); });
+    res().fly = { days };
+    $('#flyStatus').textContent = ''; renderFly();
+  } catch (err) { $('#flyStatus').textContent = 'Previsioni non disponibili: ' + err.message; }
+  $('#flyBtn').disabled = false;
+};
+function renderFly() {
+  const F = res().fly; if (!F) { $('#flyOut').innerHTML = ''; return; }
+  const today = ymd(new Date()), fut = F.days.filter(x => x.t >= today);
+  const m = new Date().getMonth(), fruit = m >= 5 && m <= 10;
+  const hi = fut.filter(x => x.fly === 2).length, leaf = fut.filter(x => x.leaf).length;
+  F.hi = fruit ? hi : 0; F.leaf = leaf;
+  const lab = ['bassa', 'media', 'alta'];
+  $('#flyOut').innerHTML = `
+  <h3>Mosca dell'olivo</h3>
+  ${fruit ? '' : '<p class="mut">In questo periodo non ci sono olive da attaccare sulla pianta: il rischio sul raccolto è basso anche nei giorni miti.</p>'}
+  <div class="days">${fut.map(x => `<div class="day lvl${fruit ? x.fly : 0}"><b>${new Date(x.t + 'T12:00').toLocaleDateString('it-IT', { weekday: 'short', day: 'numeric' })}</b><br>${Math.round(x.tmin)}–${Math.round(x.tmax)}°<br>${lab[fruit ? x.fly : 0]}</div>`).join('')}</div>
+  <div class="tip ${fruit && hi >= 3 ? 'hi' : 'ok'}"><b>${fruit && hi >= 3 ? `${hi} giorni favorevoli alla mosca` : 'Condizioni poco favorevoli alla mosca'}</b>${fruit && hi >= 3 ? 'Controlla le trappole due volte a settimana e apri qualche oliva per cercare punture. Se le catture salgono, senti il tecnico o il bollettino regionale prima di trattare.' : 'Basta il controllo settimanale delle trappole.'}</div>
+  <h3>Occhio di pavone e malattie delle foglie</h3>
+  <div class="tip ${leaf >= 3 ? 'hi' : 'ok'}"><b>${leaf} giorni ${leaf === 1 ? 'umido e mite' : 'umidi e miti'} nei prossimi 10</b>${leaf >= 3 ? 'Condizioni adatte alle infezioni fungine: è il momento in cui la protezione (di solito rameica) serve, prima della pioggia e non dopo.' : 'Rischio contenuto.'}</div>`;
+}
+
+/* ---------- diario ---------- */
+const TIPI = ['Raccolta', 'Potatura', 'Concimazione', 'Trattamento', 'Irrigazione', 'Lavorazione terreno', 'Sfalcio erba', 'Controllo trappole', 'Molitura (litri olio)', 'Altro'];
+$('#dType').innerHTML = TIPI.map(t => `<option>${t}</option>`).join('');
+$('#dDate').value = ymd(new Date());
+$('#diaryForm').onsubmit = e => {
+  e.preventDefault();
+  S.diary.push({ id: 'd' + Date.now(), field: S.cur, date: $('#dDate').value, type: $('#dType').value, qty: $('#dQty').value === '' ? null : +$('#dQty').value, cost: $('#dCost').value === '' ? null : +$('#dCost').value, note: $('#dNote').value.trim() });
+  save(); $('#dQty').value = ''; $('#dCost').value = ''; $('#dNote').value = ''; renderDiary();
+};
+function renderDiary() {
+  const list = S.diary.filter(d => d.field === S.cur).sort((a, b) => b.date.localeCompare(a.date));
+  $('#diaryList').innerHTML = list.length ? list.map(d => `<div class="entry"><span class="mut">${esc(new Date(d.date + 'T12:00').toLocaleDateString('it-IT'))}</span><div><b>${esc(d.type)}</b>${d.qty != null ? ' · ' + esc(fmt(d.qty, 1)) : ''}${d.cost != null ? ' · € ' + esc(fmt(d.cost, 0)) : ''}<br><span class="mut">${esc(d.note)}</span></div><button class="alt" data-del="${esc(d.id)}" aria-label="Elimina">✕</button></div>`).join('') : '<p class="mut">Ancora nessun lavoro registrato.</p>';
+  const yrs = {}, oil = {}, cost = {};
+  list.forEach(d => { const y = d.date.slice(0, 4); if (d.type === 'Raccolta' && d.qty) yrs[y] = (yrs[y] || 0) + d.qty; if (d.type.startsWith('Molitura') && d.qty) oil[y] = (oil[y] || 0) + d.qty; if (d.cost) cost[y] = (cost[y] || 0) + d.cost; });
+  const ys = Object.keys(yrs).sort(), mx = Math.max(1, ...Object.values(yrs));
+  $('#harvest').innerHTML = ys.length ? ys.map(y => `<div class="bar"><span>${y}</span><div class="t"><span style="width:${yrs[y] / mx * 100}%;background:var(--olive)"></span></div><span>${fmt(yrs[y])} kg</span></div><div class="mut" style="margin:-2px 0 4px 4.5em">${oil[y] ? `resa ${fmt(oil[y] / yrs[y] * 100, 1)}% in olio · ` : ''}${cost[y] ? `spese € ${fmt(cost[y])}` : ''}</div>`).join('') : '<p class="mut">Aggiungi una voce "Raccolta" con i kg per vedere il confronto tra gli anni.</p>';
+}
+$('#diaryList').onclick = e => { const id = e.target.dataset.del; if (!id) return; S.diary = S.diary.filter(d => d.id !== id); save(); renderDiary(); };
+$('#copyBk').onclick = async () => {
+  const txt = JSON.stringify(S);
+  try { await navigator.clipboard.writeText(txt); $('#bkMsg').textContent = 'Copiato. Incollalo in una nota per conservarlo.'; }
+  catch (e) { $('#bkText').value = txt; $('#bkText').select(); $('#bkMsg').textContent = 'Copia manualmente il testo selezionato qui sopra.'; }
+};
+$('#restBk').onclick = () => {
+  try { const o = JSON.parse($('#bkText').value); if (!Array.isArray(o.fields)) throw 0; S = Object.assign({ fields: [], cur: null, diary: [] }, o); if (!field()) S.cur = S.fields[0]?.id; save(); renderAll(); fitField(); $('#bkMsg').textContent = 'Dati ripristinati.'; }
+  catch (e) { $('#bkMsg').textContent = 'Il testo incollato non è una copia valida.'; }
+};
+
+/* ---------- consigli ---------- */
+function renderAdvice() {
+  const f = field(), r = res(), out = [];
+  const ha = areaHa(f.pts || []);
+  if (!f.pts || f.pts.length < 3) out.push(['hi', 'Disegna il campo', 'Tutte le analisi partono dal perimetro del terreno.']);
+  const W = r.water, N = r.ndvi?.latest, F = r.fly;
+  if (W) {
+    if (W.def > 150 && (f.irr || 'no') === 'no') out.push(['hi', 'Priorità: acqua', `Negli ultimi 12 mesi sono mancati circa ${fmt(W.def)} mm (${fmt(W.def * 10 * ha)} m³ sul campo). Un'irrigazione di soccorso, anche solo nei mesi di luglio-settembre, è di solito l'investimento che rende di più in Sicilia. Verifica pozzo, consorzio o vasca di accumulo e chiedi preventivi per un impianto a goccia.`]);
+    else if (W.def > 150) out.push(['', 'Usa meglio l\'acqua che hai', `Deficit stimato ${fmt(W.def)} mm: concentra le irrigazioni tra fine luglio e settembre, quando le olive si ingrossano e accumulano olio.`]);
+    else out.push(['ok', 'Acqua sotto controllo', `Deficit stimato contenuto (${fmt(W.def)} mm): l'acqua non sembra il limite principale quest'anno.`]);
+    if (W.hot >= 15) out.push(['', 'Molti giorni di caldo estremo', `${W.hot} giorni sopra 35 °C: inerbimento gestito o pacciamatura con i residui di potatura riducono l'evaporazione dal terreno.`]);
+  } else out.push(['', 'Calcola il bilancio idrico', 'Apri la scheda Acqua: dice quanta acqua è mancata e se conviene investire in irrigazione.']);
+  if (N) {
+    if ((N.weakShare || 0) > .15) out.push(['hi', 'Vai a vedere le zone rosse', `Circa il ${fmt(N.weakShare * 100)}% del campo ha vigore più basso del resto. Sul posto controlla: piante mancanti o malate, potatura trascurata, ristagni d'acqua, terreno più povero o sassoso. Se il problema è il suolo, un'analisi del terreno in quella zona (costa poco) dice cosa concimare.`]);
+    else out.push(['ok', 'Campo uniforme', 'Il vigore è simile in tutto il campo: le scelte si possono fare per l\'intero oliveto.']);
+    if (N.ndmi != null && N.ndmi < 0.05) out.push(['hi', 'Le piante hanno sete adesso', 'L\'indice di acqua nelle foglie è basso nell\'immagine più recente.']);
+    if (N.mean < .25) out.push(['', 'Vigore generale basso', 'Può dipendere da piante rade o vecchie, potature mancate o carenze. Una potatura di riforma graduale e una concimazione guidata dall\'analisi del suolo sono i primi passi.']);
+  } else out.push(['', 'Analizza il vigore dal satellite', 'Apri la scheda Vigore: mostra quali zone del campo rendono meno.']);
+  if (F && F.hi >= 3) out.push(['hi', 'Mosca: settimana a rischio', `${F.hi} giorni favorevoli nei prossimi 10. Controlla trappole e olive.`]);
+  if (F && F.leaf >= 3) out.push(['', 'Malattie delle foglie', `${F.leaf} giorni umidi e miti in arrivo: valuta la protezione prima delle piogge.`]);
+  if (f.plants && ha) {
+    const dens = f.plants / ha;
+    if (dens < 120) out.push(['', 'Densità bassa', `${fmt(dens)} piante per ettaro. Dove ci sono fallanze si può valutare di rimpiazzare le piante mancanti: è un investimento lento ma aumenta la produzione per ettaro.`]);
+  }
+  if (f.age && f.age > 60) out.push(['', 'Piante molto vecchie', 'Su ulivi secolari la potatura di ringiovanimento (graduale, in 2–3 anni) spesso aumenta la produzione più di ogni concime.']);
+  const harvests = S.diary.filter(d => d.field === S.cur && d.type === 'Raccolta' && d.qty);
+  if (!harvests.length) out.push(['', 'Registra il raccolto', 'Senza i kg raccolti ogni anno non si può misurare se un investimento ha funzionato. Bastano due righe nel Diario.']);
+  $('#advice').innerHTML = out.map(([c, t, b]) => `<div class="tip ${c}"><b>${esc(t)}</b>${esc(b)}</div>`).join('');
+}
+
+/* ---------- tab ---------- */
+const TABS = [['campo', 'Campo'], ['vigore', 'Vigore'], ['acqua', 'Acqua'], ['mosca', 'Mosca'], ['diario', 'Diario'], ['consigli', 'Consigli']];
+$('#tabs').innerHTML = TABS.map(([k, l]) => `<button role="tab" data-t="${k}">${l}</button>`).join('');
+function showTab(k) {
+  TABS.forEach(([t]) => { $('#t-' + t).hidden = t !== k; $(`[data-t=${t}]`).setAttribute('aria-selected', t === k); });
+  if (k === 'consigli') renderAdvice();
+  try { localStorage.setItem(KEY + '.tab', k); } catch (e) {}
+}
+$('#tabs').onclick = e => { const k = e.target.dataset.t; if (k) showTab(k); };
+
+function renderAll() { renderFieldSel(); renderField(); renderMonth(); renderNdvi(); renderWater(); renderFly(); renderDiary(); renderAdvice(); setDrawUI(); drawField(); }
+renderAll(); fitField();
+let t0 = 'campo'; try { t0 = localStorage.getItem(KEY + '.tab') || 'campo'; } catch (e) {}
+showTab(TABS.some(t => t[0] === t0) ? t0 : 'campo');
+}
+</script>
+</body>
+</html>
