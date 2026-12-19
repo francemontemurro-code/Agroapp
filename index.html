@@ -49,6 +49,13 @@ header button{background:var(--oil);color:#1d2410;flex:none}
 .mapbar.top{top:10px}.mapbar.bot{bottom:10px}
 .mapbar input{flex:1;min-width:160px;box-shadow:0 2px 8px #0005}
 .mapbar button{box-shadow:0 2px 8px #0005}
+.flab{background:#000a;color:#fff;border:0;box-shadow:none;font-weight:600;font-size:13px;padding:2px 8px;border-radius:8px}
+.flab::before{display:none}
+.flab.cur{background:var(--oil);color:#1d2410}
+.stop{background:var(--oil);color:#1d2410;border:3px solid #fff;border-radius:50%;width:32px;height:32px;display:grid;place-items:center;font-weight:800;font-size:15px;box-shadow:0 2px 8px #0007}
+.basepin{background:var(--olive);color:#fff;border:3px solid #fff;border-radius:10px;padding:3px 8px;font-weight:800;font-size:13px;box-shadow:0 2px 8px #0007;white-space:nowrap;width:auto!important;height:auto!important}
+path.route{stroke-dasharray:12 10;animation:dash 1.2s linear infinite}
+@keyframes dash{to{stroke-dashoffset:-22}}
 #sugg{position:absolute;z-index:700;top:60px;left:10px;right:10px;background:var(--bg);border-radius:12px;box-shadow:0 6px 20px #0006;max-height:42vh;overflow:auto;display:none}
 #sugg button{display:block;width:100%;text-align:left;background:transparent;color:var(--ink);border-radius:0;border-bottom:1px solid var(--line);padding:8px 14px;min-height:52px;font-weight:400}
 #sugg button[aria-selected=true]{background:var(--soft)}
@@ -187,6 +194,7 @@ a.btn{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;bord
     <div><label for="tField">Campo</label><select id="tField"></select></div>
     <div><label for="tWorker">Chi lo fa</label><select id="tWorker"></select></div>
     <div><label for="tDate">Quando</label><input id="tDate" type="date" required></div>
+    <div><label for="tHours">Ore previste</label><input id="tHours" type="number" inputmode="decimal" min="0" step="0.5"></div>
     <div style="grid-column:1/-1"><label for="tNote">Note (zona, prodotto, dosi, attrezzi…)</label><textarea id="tNote" rows="2"></textarea></div>
     <div class="row" style="grid-column:1/-1"><button type="submit" id="tSubmit">Aggiungi al piano</button><button type="button" id="tCancel" class="alt" hidden>Annulla modifica</button></div>
   </form>
@@ -212,6 +220,44 @@ a.btn{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;bord
   <div class="row"><button id="copyBk" class="alt">Copia dati</button><button id="restBk" class="alt">Ripristina</button></div>
   <textarea id="bkText" rows="3" placeholder="Incolla qui la copia per ripristinarla" style="margin-top:8px"></textarea>
   <p class="mut" id="bkMsg"></p>
+</section>
+
+<style>
+.tl{position:relative;margin:12px 0 0;padding-left:26px}
+.tl::before{content:"";position:absolute;left:9px;top:6px;bottom:6px;width:3px;background:var(--line);border-radius:2px}
+.tl>div{position:relative;padding:6px 0 10px}
+.tl>div::before{content:"";position:absolute;left:-22px;top:10px;width:13px;height:13px;border-radius:50%;background:var(--bg);border:3px solid var(--olive)}
+.tl .st::before{background:var(--oil);border-color:var(--oil)}
+.tl .tm{font-weight:800;font-variant-numeric:tabular-nums;margin-right:6px}
+.tl .dr{font-size:14px;color:var(--mut)}
+.tl ul{margin:4px 0 0;padding-left:18px;font-size:15px}
+.save{background:var(--olive);color:#fff;border-radius:14px;padding:14px 16px;margin:10px 0}
+.save .big{color:var(--oil)}
+.sug{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+details{margin-top:18px}summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center}
+</style>
+<section id="t-giro" hidden>
+  <h2>Giro dei campi</h2>
+  <p class="mut">L'ordine migliore per passare dai campi che hanno lavori in programma, partendo e tornando alla base, su strade reali. Con orari, chilometri e costi.</p>
+  <div class="row" id="gBaseRow"></div>
+  <div class="grid2">
+    <div><label for="gDay">Giorno</label><select id="gDay"></select></div>
+    <div><label for="gW">Chi va</label><select id="gW"></select></div>
+  </div>
+  <p class="mut" id="gStatus"></p>
+  <div id="gOut"></div>
+  <h3>Settimana: lavori da accorpare</h3>
+  <p class="mut">Se un lavoro si può spostare in un giorno in cui si passa già lì vicino, si risparmiano viaggi.</p>
+  <div id="gWeek"></div>
+  <details><summary>Costi e orari</summary>
+    <div class="grid2">
+      <div><label for="gStart">Ora di partenza</label><input id="gStart" type="time" value="07:30"></div>
+      <div><label for="gCons">Consumo mezzo (litri/100 km)</label><input id="gCons" type="number" inputmode="decimal" step="0.5"></div>
+      <div><label for="gFuel">Prezzo gasolio (€/litro)</label><input id="gFuel" type="number" inputmode="decimal" step="0.01"></div>
+      <div><label for="gWage">Costo orario operaio (€/ora)</label><input id="gWage" type="number" inputmode="decimal" step="0.5"></div>
+    </div>
+    <p class="mut">Il prezzo del gasolio è un valore di esempio: aggiornalo con quello che paghi.</p>
+  </details>
 </section>
 
 <section id="t-consigli" hidden>
@@ -279,11 +325,29 @@ L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/
 L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19 }).addTo(map);
 let poly = null, vtx = L.layerGroup().addTo(map), overlay = null, drawing = false, draft = [];
 
+const allLayer = L.layerGroup().addTo(map);
+let baseMode = false, baseMk = null;
+function selectField(id) { S.cur = id; save(); removeOverlay(); removeScan(); drawing = false; hint(''); renderAll(); fitField(); }
+function drawAllFields() {
+  allLayer.clearLayers(); if (drawing) return;
+  S.fields.forEach(f => {
+    if (f.id === S.cur || !(f.pts?.length >= 3)) return;
+    const pg = L.polygon(f.pts, { color: '#ffffff', weight: 2, dashArray: '5 5', fillColor: '#ffffff', fillOpacity: .08 }).addTo(allLayer);
+    pg.bindTooltip(esc(f.name || 'Campo'), { permanent: true, direction: 'center', className: 'flab' });
+    pg.on('click', () => { if (!drawing && !baseMode) selectField(f.id); });
+  });
+  drawBase();
+}
+function drawBase() {
+  if (baseMk) { map.removeLayer(baseMk); baseMk = null; }
+  if (S.base) baseMk = L.marker(S.base, { icon: L.divIcon({ className: 'basepin', html: 'Base', iconAnchor: [22, 14] }), keyboard: false }).addTo(map);
+}
 function drawField() {
   if (poly) map.removeLayer(poly); vtx.clearLayers();
   const pts = drawing ? draft : (field()?.pts || []);
-  if (pts.length >= 2) poly = L.polygon(pts, { color: '#e2b20f', weight: 3, fillOpacity: drawing ? .15 : .05 }).addTo(map);
+  if (pts.length >= 2) { poly = L.polygon(pts, { color: '#e2b20f', weight: 3, fillOpacity: drawing ? .15 : .05 }).addTo(map); if (!drawing && pts.length >= 3) poly.bindTooltip(esc(field().name || 'Campo'), { permanent: true, direction: 'center', className: 'flab cur' }); }
   else poly = null;
+  drawAllFields();
   if (drawing) pts.forEach(p => L.circleMarker(p, { radius: 6, color: '#fff', weight: 2, fillColor: '#e2b20f', fillOpacity: 1 }).addTo(vtx));
 }
 function fitField() { const f = field(); if (f && f.pts.length >= 3) map.fitBounds(L.latLngBounds(f.pts), { padding: [30, 30], maxZoom: 18 }); }
@@ -293,6 +357,7 @@ function setDrawUI() {
   $('#drawBtn').textContent = (field()?.pts.length >= 3) ? 'Ridisegna il campo' : 'Disegna il campo';
 }
 map.on('click', e => {
+  if (baseMode) { baseMode = false; S.base = [+e.latlng.lat.toFixed(6), +e.latlng.lng.toFixed(6)]; save(); drawBase(); hint(''); renderGiroBase(); return; }
   if (!drawing) return;
   draft.push([+e.latlng.lat.toFixed(6), +e.latlng.lng.toFixed(6)]);
   drawField();
@@ -378,7 +443,7 @@ $('#layerBtn').onclick = () => {
 function renderFieldSel() {
   $('#fieldSel').innerHTML = S.fields.map(f => `<option value="${esc(f.id)}"${f.id === S.cur ? ' selected' : ''}>${esc(f.name || 'Campo')}</option>`).join('');
 }
-$('#fieldSel').onchange = e => { S.cur = e.target.value; save(); removeOverlay(); removeScan(); drawing = false; hint(''); renderAll(); fitField(); };
+$('#fieldSel').onchange = e => selectField(e.target.value);
 $('#newField').onclick = () => {
   const f = { id: 'c' + Date.now(), name: 'Campo ' + (S.fields.length + 1), pts: [] };
   S.fields.push(f); S.cur = f.id; save(); removeOverlay(); renderAll(); showTab('campo');
@@ -891,12 +956,16 @@ function renderPrev() {
 
 /* ---------- lavori ---------- */
 const TIPI = ['Potatura', 'Raccolta', 'Trattamento', 'Concimazione', 'Irrigazione', 'Sfalcio erba', 'Lavorazione terreno', 'Controllo trappole', 'Trasporto al frantoio', 'Molitura (litri olio)', 'Riparazioni', 'Altro'];
+const DEF_H = { Potatura: 6, Raccolta: 8, Trattamento: 3, Concimazione: 3, Irrigazione: 2, 'Sfalcio erba': 4, 'Lavorazione terreno': 4, 'Controllo trappole': 1, 'Trasporto al frantoio': 2, 'Molitura (litri olio)': 2, Riparazioni: 2, Altro: 2 };
+const hoursOf = t => t.hours || DEF_H[t.type] || 2;
 const QTYT = t => t === 'Raccolta' || t.startsWith('Molitura');
 let view = 'todo', editing = null, askQty = null;
 const wName = id => S.workers.find(w => w.id === id)?.name || '';
 const fName = id => S.fields.find(f => f.id === id)?.name || 'campo eliminato';
 const dShort = t => new Date(t + 'T12:00').toLocaleDateString('it-IT', { weekday: 'short', day: 'numeric', month: 'short' });
 $('#tType').innerHTML = TIPI.map(t => `<option>${t}</option>`).join('');
+const setHPh = () => $('#tHours').placeholder = 'Circa ' + DEF_H[$('#tType').value] + ' h';
+$('#tType').addEventListener('change', setHPh); setHPh();
 $('#tDate').value = ymd(new Date());
 function fillSelects() {
   const fo = S.fields.map(f => `<option value="${esc(f.id)}">${esc(f.name || 'Campo')}</option>`).join('');
@@ -909,11 +978,11 @@ function fillSelects() {
   keep('#sendW', wo || '<option value="">Aggiungi prima un operaio</option>');
 }
 $('#tWorker').onchange = e => { if (e.target.value === '+') { e.target.value = ''; $('#wName').focus(); $('#wName').scrollIntoView({ block: 'center' }); } };
-function resetForm() { editing = null; $('#tField').value = S.cur; $('#tSubmit').textContent = 'Aggiungi al piano'; $('#tCancel').hidden = true; $('#tNote').value = ''; $('#tDate').value = ymd(new Date()); fillSelects(); }
+function resetForm() { editing = null; $('#tHours').value = ''; $('#tField').value = S.cur; $('#tSubmit').textContent = 'Aggiungi al piano'; $('#tCancel').hidden = true; $('#tNote').value = ''; $('#tDate').value = ymd(new Date()); fillSelects(); }
 $('#tCancel').onclick = resetForm;
 $('#taskForm').onsubmit = e => {
   e.preventDefault();
-  const v = { type: $('#tType').value, field: $('#tField').value, worker: $('#tWorker').value === '+' ? '' : $('#tWorker').value, date: $('#tDate').value || ymd(new Date()), note: $('#tNote').value.trim() };
+  const v = { type: $('#tType').value, field: $('#tField').value, worker: $('#tWorker').value === '+' ? '' : $('#tWorker').value, date: $('#tDate').value || ymd(new Date()), note: $('#tNote').value.trim(), hours: +$('#tHours').value || null };
   if (editing) Object.assign(S.tasks.find(t => t.id === editing), v);
   else S.tasks.push({ id: 't' + Date.now(), ...v, done: false, qty: null });
   save(); resetForm(); renderTasks();
@@ -925,7 +994,7 @@ function taskRow(t) {
   const q = askQty === t.id ? `<div class="qty"><input id="qIn" type="number" inputmode="decimal" placeholder="${t.type === 'Raccolta' ? 'kg raccolti' : 'litri di olio'}" aria-label="Quantità"><button data-qok="${esc(t.id)}">Salva</button></div>` : '';
   return `<div class="task${t.done ? ' done' : ''}"><button class="chk" data-done="${esc(t.id)}" aria-label="${t.done ? 'Segna da fare' : 'Segna fatto'}">${t.done ? '✓' : ''}</button>
     <div class="body" data-edit="${esc(t.id)}"><b>${esc(t.type)}</b> · ${esc(fName(t.field))}${t.qty != null ? ' · ' + esc(fmt(t.qty)) + (t.type === 'Raccolta' ? ' kg' : ' L') : ''}
-    <div class="who"><span class="${late ? 'late' : ''}">${esc(dShort(t.date))}${late ? ' · in ritardo' : ''}</span>${t.worker ? ' · ' + esc(wName(t.worker)) : ''}</div>
+    <div class="who"><span class="${late ? 'late' : ''}">${esc(dShort(t.date))}${late ? ' · in ritardo' : ''}</span>${t.worker ? ' · ' + esc(wName(t.worker)) : ''}${!t.done ? ' · ' + esc(fmt(hoursOf(t), 1)) + ' h' : ''}</div>
     ${t.note ? `<div class="nt">${esc(t.note)}</div>` : ''}</div>
     <button class="alt x" data-del="${esc(t.id)}" aria-label="Elimina">✕</button>${q ? `<div></div>${q}` : ''}</div>`;
 }
@@ -944,6 +1013,7 @@ function renderTasks() {
   }
   $('#taskList').innerHTML = html || `<p class="mut">${view === 'done' ? 'Nessun lavoro segnato come fatto.' : 'Nessun lavoro in programma. Aggiungine uno qui sopra.'}</p>`;
   renderWorkers(); renderPlanText(); renderHarvest();
+  if (!$('#t-giro').hidden) renderGiro();
 }
 $('#taskList').onclick = e => {
   const b = e.target.closest('[data-done],[data-del],[data-qok],[data-edit]'); if (!b) return;
@@ -956,7 +1026,7 @@ $('#taskList').onclick = e => {
   }
   if (b.dataset.edit && !t.done) {
     editing = id; fillSelects();
-    $('#tType').value = t.type; $('#tField').value = t.field; $('#tWorker').value = t.worker || ''; $('#tDate').value = t.date; $('#tNote').value = t.note || '';
+    $('#tType').value = t.type; $('#tField').value = t.field; $('#tWorker').value = t.worker || ''; $('#tDate').value = t.date; $('#tNote').value = t.note || ''; $('#tHours').value = t.hours || '';
     $('#tSubmit').textContent = 'Salva modifiche'; $('#tCancel').hidden = false; $('#taskForm').scrollIntoView({ block: 'start' });
   }
 };
@@ -1002,7 +1072,7 @@ $('#copyBk').onclick = async () => {
   catch (e) { $('#bkText').value = txt; $('#bkText').select(); $('#bkMsg').textContent = 'Copia manualmente il testo selezionato qui sopra.'; }
 };
 $('#restBk').onclick = () => {
-  try { const o = JSON.parse($('#bkText').value); if (!Array.isArray(o.fields)) throw 0; S = Object.assign({ fields: [], cur: null, diary: [], tasks: [], workers: [] }, o); migrate(); if (!field()) S.cur = S.fields[0]?.id; save(); renderAll(); fitField(); $('#bkMsg').textContent = 'Dati ripristinati.'; }
+  try { const o = JSON.parse($('#bkText').value); if (!Array.isArray(o.fields)) throw 0; S = Object.assign({ fields: [], cur: null, diary: [], tasks: [], workers: [] }, o); migrate(); S.giro = Object.assign({}, G0, S.giro || {}); if (!field()) S.cur = S.fields[0]?.id; save(); renderAll(); fitField(); $('#bkMsg').textContent = 'Dati ripristinati.'; }
   catch (e) { $('#bkMsg').textContent = 'Il testo incollato non è una copia valida.'; }
 };
 
@@ -1046,12 +1116,167 @@ function renderAdvice() {
   $('#advice').innerHTML = out.map(([c, t, b]) => `<div class="tip ${c}"><b>${esc(t)}</b>${esc(b)}</div>`).join('');
 }
 
+/* ---------- giro dei campi ---------- */
+const G0 = { start: '07:30', cons: 9, fuel: 1.8, wage: 0 };
+S.giro = Object.assign({}, G0, S.giro || {});
+const routeLayer = L.layerGroup().addTo(map);
+const hav = (a, b) => { const r = Math.PI / 180, dl = (b[0] - a[0]) * r, dn = (b[1] - a[1]) * r, x = Math.sin(dl / 2) ** 2 + Math.cos(a[0] * r) * Math.cos(b[0] * r) * Math.sin(dn / 2) ** 2; return 12742000 * Math.asin(Math.sqrt(x)); };
+const hm = min => `${pad(Math.floor(min / 60) % 24)}:${pad(Math.round(min % 60) % 60)}`;
+const dur = min => min < 60 ? `${Math.round(min)} min` : `${Math.floor(min / 60)} h ${pad(Math.round(min % 60))}`;
+const mCache = new Map();
+async function matrix(pts) {
+  const key = pts.map(p => p.map(v => v.toFixed(5)).join(',')).join(';');
+  if (mCache.has(key)) return mCache.get(key);
+  let M;
+  try {
+    const j = await fetchJson(`https://router.project-osrm.org/table/v1/driving/${pts.map(p => p[1].toFixed(5) + ',' + p[0].toFixed(5)).join(';')}?annotations=duration,distance`, {}, 'strade');
+    if (j.code !== 'Ok' || !j.durations) throw new Error('strade');
+    M = { D: j.distances.map(r => r.map(v => v ?? 0)), T: j.durations.map(r => r.map(v => (v ?? 0) / 60)), real: true };
+  } catch (e) {
+    const D = pts.map(a => pts.map(b => hav(a, b) * 1.35));
+    M = { D, T: D.map(r => r.map(d => d / 1000 / 40 * 60 + (d ? 3 : 0))), real: false };
+  }
+  mCache.set(key, M); return M;
+}
+function tour(M, nodes) { // nodes: indici nella matrice, 0 = base; ritorna ordine e tempo
+  const c = o => { let t = 0, prev = 0; for (const i of o) { t += M.T[prev][i]; prev = i; } return t + M.T[prev][0]; };
+  if (!nodes.length) return { order: [], t: 0 };
+  if (nodes.length <= 8) {
+    let best = Infinity, bo = nodes;
+    const perm = (arr, l) => { if (l === arr.length) { const v = c(arr); if (v < best) { best = v; bo = arr.slice(); } return; } for (let i = l; i < arr.length; i++) { [arr[l], arr[i]] = [arr[i], arr[l]]; perm(arr, l + 1); [arr[l], arr[i]] = [arr[i], arr[l]]; } };
+    perm(nodes.slice(), 0); return { order: bo, t: best };
+  }
+  let left = nodes.slice(), o = [], cur = 0;
+  while (left.length) { left.sort((a, b) => M.T[cur][a] - M.T[cur][b]); cur = left.shift(); o.push(cur); }
+  let improved = true;
+  while (improved) { improved = false; for (let i = 0; i < o.length - 1; i++) for (let k = i + 1; k < o.length; k++) { const n2 = o.slice(0, i).concat(o.slice(i, k + 1).reverse(), o.slice(k + 1)); if (c(n2) + 1e-6 < c(o)) { o = n2; improved = true; } } }
+  return { order: o, t: c(o) };
+}
+const pathLen = (M, o) => { let d = 0, t = 0, p = 0; for (const i of o) { d += M.D[p][i]; t += M.T[p][i]; p = i; } return { d: d + M.D[p][0], t: t + M.T[p][0] }; };
+function dayTasks(day, wid) {
+  const today = ymd(new Date());
+  return S.tasks.filter(t => !t.done && (t.date === day || (day === today && t.date < today)) && (!wid || t.worker === wid) && S.fields.find(f => f.id === t.field)?.pts?.length >= 3);
+}
+function renderGiroBase() { renderGiroBaseHTML(); $('#gBaseRow').dataset.b = String(!!S.base); if (!$('#t-giro').hidden) renderGiro(); }
+function fillGiroSel() {
+  const today = new Date(), keepD = $('#gDay').value, keepW = $('#gW').value;
+  const opts = []; for (let i = 0; i < 8; i++) { const d = ymd(addDays(today, i)), n = dayTasks(d, keepW).length; opts.push(`<option value="${d}">${i === 0 ? 'Oggi' : i === 1 ? 'Domani' : esc(dShort(d))} · ${n} ${n === 1 ? 'lavoro' : 'lavori'}</option>`); }
+  $('#gDay').innerHTML = opts.join(''); if (keepD && [...$('#gDay').options].some(o => o.value === keepD)) $('#gDay').value = keepD;
+  else { const first = [...$('#gDay').options].find(o => !o.textContent.includes('· 0 ')); if (first) $('#gDay').value = first.value; }
+  $('#gW').innerHTML = '<option value="">Tutti</option>' + S.workers.map(w => `<option value="${esc(w.id)}">${esc(w.name)}</option>`).join(''); $('#gW').value = keepW || '';
+  const G = S.giro; $('#gStart').value = G.start; $('#gCons').value = G.cons; $('#gFuel').value = G.fuel; $('#gWage').value = G.wage || '';
+}
+['gStart', 'gCons', 'gFuel', 'gWage'].forEach(id => $('#' + id).addEventListener('change', () => { S.giro = { start: $('#gStart').value || '07:30', cons: +$('#gCons').value || G0.cons, fuel: +$('#gFuel').value || G0.fuel, wage: +$('#gWage').value || 0 }; save(); renderGiro(); }));
+$('#gDay').onchange = () => renderGiro(); $('#gW').onchange = () => renderGiro();
+let gSeq = 0;
+async function renderGiro() {
+  const my = ++gSeq; fillGiroSel(); renderGiroBaseOnly();
+  const day = $('#gDay').value, wid = $('#gW').value, st = $('#gStatus');
+  routeLayer.clearLayers();
+  if (!S.base) { $('#gOut').innerHTML = ''; $('#gWeek').innerHTML = '<p class="mut">Imposta prima la base.</p>'; return; }
+  const tasks = dayTasks(day, wid);
+  const fids = [...new Set(tasks.map(t => t.field))];
+  if (!fids.length) { $('#gOut').innerHTML = '<p class="mut">Nessun lavoro in un campo disegnato per questo giorno. Aggiungili nella scheda Lavori.</p>'; renderWeek(my); return; }
+  st.textContent = 'Calcolo il percorso migliore…';
+  const pts = [S.base, ...fids.map(id => centroid(S.fields.find(f => f.id === id).pts))];
+  const M = await matrix(pts); if (my !== gSeq) return;
+  const nodes = fids.map((_, i) => i + 1), best = tour(M, nodes), bl = pathLen(M, best.order);
+  // ordine "del piano" = ordine in cui sono stati inseriti i lavori
+  const plain = pathLen(M, nodes);
+  const G = S.giro, km = bl.d / 1000, fuelE = km * G.cons / 100 * G.fuel;
+  const work = tasks.reduce((a, t) => a + hoursOf(t) * 60, 0);
+  const people = new Set(tasks.map(t => t.worker || 'io')).size;
+  const wageE = G.wage ? (work / 60) * G.wage + (bl.t / 60) * G.wage * people : 0;
+  // linea del tempo
+  const [h0, m0] = (G.start || '07:30').split(':').map(Number); let clock = h0 * 60 + m0, prev = 0;
+  let tl = `<div class="st"><span class="tm">${hm(clock)}</span>Partenza dalla base</div>`;
+  best.order.forEach((n, k) => {
+    const fid = fids[n - 1], f = S.fields.find(x => x.id === fid), ts = tasks.filter(t => t.field === fid);
+    clock += M.T[prev][n]; const w = ts.reduce((a, t) => a + hoursOf(t) * 60, 0);
+    tl += `<div><span class="tm">${hm(clock)}</span><b>${k + 1}. ${esc(f.name || 'Campo')}</b> <span class="dr">· ${dur(M.T[prev][n])} di strada, ${fmt(M.D[prev][n] / 1000, 1)} km</span>
+      <ul>${ts.map(t => `<li>${esc(t.type)} · ${esc(fmt(hoursOf(t), 1))} h${t.worker ? ' · ' + esc(wName(t.worker)) : ''}${t.note ? ` <span class="mut">(${esc(t.note)})</span>` : ''}</li>`).join('')}</ul></div>`;
+    clock += w; prev = n;
+  });
+  clock += M.T[prev][0];
+  tl += `<div class="st"><span class="tm">${hm(clock)}</span>Rientro alla base <span class="dr">· ${dur(M.T[prev][0])}, ${fmt(M.D[prev][0] / 1000, 1)} km</span></div>`;
+  const endLate = clock > 19 * 60;
+  const saveMin = plain.t - bl.t, saveKm = (plain.d - bl.d) / 1000;
+  const ordPts = best.order.map(n => pts[n]);
+  const gm = `https://www.google.com/maps/dir/?api=1&origin=${S.base.join(',')}&destination=${S.base.join(',')}&travelmode=driving&waypoints=${encodeURIComponent(ordPts.map(p => p[0].toFixed(5) + ',' + p[1].toFixed(5)).join('|'))}`;
+  const w = S.workers.find(x => x.id === wid);
+  const msg = `${w ? 'Ciao ' + w.name + ', ' : ''}giro di ${dShort(day)} (partenza ${G.start}):\n\n` + best.order.map((n, k) => { const fid = fids[n - 1]; return `${k + 1}. ${fName(fid)}: ${tasks.filter(t => t.field === fid).map(t => t.type + (t.note ? ' (' + t.note + ')' : '')).join(', ')}`; }).join('\n') + `\n\nPercorso: ${gm}`;
+  let ph = (w?.phone || '').replace(/\D/g, ''); if (ph.length === 10 && ph.startsWith('3')) ph = '39' + ph;
+  st.textContent = M.real ? '' : 'Servizio strade non raggiungibile: distanze stimate in linea d\'aria (+35%).';
+  $('#gOut').innerHTML = `${saveMin >= 3 && nodes.length > 1 ? `<div class="save">Con quest'ordine risparmi <span class="big">${dur(saveMin)}</span> e ${fmt(saveKm, 1)} km rispetto all'ordine del piano.</div>` : ''}
+    <div class="grid2">
+      <div class="card"><div class="mut">Strada</div><div class="big">${fmt(km, 1)} km</div><div>${dur(bl.t)} alla guida</div></div>
+      <div class="card"><div class="mut">Lavoro nei campi</div><div class="big">${dur(work)}</div><div>${fids.length} ${fids.length === 1 ? 'campo' : 'campi'}, ${tasks.length} ${tasks.length === 1 ? 'lavoro' : 'lavori'}</div></div>
+      <div class="card"><div class="mut">Costo del giro</div><div class="big">€ ${fmt(fuelE + wageE, fuelE + wageE < 100 ? 2 : 0)}</div><div>gasolio € ${fmt(fuelE, 2)}${wageE ? ` · manodopera € ${fmt(wageE)}` : ''}</div></div>
+      <div class="card"><div class="mut">Rientro previsto</div><div class="big" style="color:${endLate ? 'var(--red)' : 'inherit'}">${hm(clock)}</div><div>${endLate ? 'giornata troppo lunga: sposta un lavoro' : 'partenza ' + esc(G.start)}</div></div>
+    </div>
+    <div class="row"><a class="btn" style="background:#1a73e8" href="${esc(gm)}" target="_blank" rel="noopener">Apri in Google Maps</a>${w ? `<a class="btn" href="${esc('https://wa.me/' + ph + '?text=' + encodeURIComponent(msg))}" target="_blank" rel="noopener">Manda a ${esc(w.name)}</a>` : ''}</div>
+    ${people > 1 ? '<p class="mut">Ci sono lavori di più persone: qui sono messi uno dopo l\'altro. Scegli un operaio in "Chi va" per vedere il suo giro reale.</p>' : ''}
+    <div class="tl">${tl}</div>`;
+  // mappa: percorso animato e tappe numerate
+  let line = [S.base, ...ordPts, S.base];
+  if (M.real) { try { const r = await fetchJson(`https://router.project-osrm.org/route/v1/driving/${line.map(p => p[1].toFixed(5) + ',' + p[0].toFixed(5)).join(';')}?overview=full&geometries=geojson`, {}, 'percorso'); if (r.routes?.[0]) line = r.routes[0].geometry.coordinates.map(c => [c[1], c[0]]); } catch (e) {} }
+  if (my !== gSeq) return;
+  routeLayer.clearLayers();
+  L.polyline(line, { color: '#000', weight: 8, opacity: .35 }).addTo(routeLayer);
+  L.polyline(line, { color: '#e2b20f', weight: 5, className: 'route' }).addTo(routeLayer);
+  ordPts.forEach((p, k) => L.marker(p, { icon: L.divIcon({ className: '', html: `<div class="stop">${k + 1}</div>`, iconSize: [32, 32], iconAnchor: [16, 46] }), keyboard: false }).addTo(routeLayer));
+  map.fitBounds(L.latLngBounds(line), { padding: [40, 40], maxZoom: 16 });
+  renderWeek(my);
+}
+function renderGiroBaseOnly() { const r = $('#gBaseRow'); if (!r.dataset.b || r.dataset.b !== String(!!S.base)) { r.dataset.b = String(!!S.base); renderGiroBaseHTML(); } }
+function renderGiroBaseHTML() {
+  $('#gBaseRow').innerHTML = S.base ? `<span class="mut" style="flex:1">Base impostata: il giro parte e torna lì.</span><button class="alt" id="gBaseBtn">Sposta la base</button>`
+    : `<div class="tip hi" style="flex:1;margin:0"><b>Imposta la base</b>Tocca il pulsante e poi, sulla mappa, la casa o il magazzino da cui si parte.<div class="row" style="margin-top:8px"><button id="gBaseBtn">Imposta la base sulla mappa</button></div></div>`;
+  $('#gBaseBtn').onclick = () => { baseMode = true; hint('Tocca sulla mappa la casa o il magazzino.'); window.scrollTo({ top: 0, behavior: 'smooth' }); };
+}
+async function renderWeek(my) {
+  const box = $('#gWeek'), today = new Date(), days = []; for (let i = 0; i < 8; i++) days.push(ymd(addDays(today, i)));
+  const wid = $('#gW').value;
+  const byDay = days.map(d => dayTasks(d, wid));
+  const fidsAll = [...new Set(byDay.flat().map(t => t.field))];
+  if (fidsAll.length < 2) { box.innerHTML = '<p class="mut">Servono lavori su almeno due campi nei prossimi giorni.</p>'; return; }
+  const pts = [S.base, ...fidsAll.map(id => centroid(S.fields.find(f => f.id === id).pts))];
+  const M = await matrix(pts); if (my !== gSeq) return;
+  const ix = id => fidsAll.indexOf(id) + 1;
+  const cost = set => set.size ? tour(M, [...set]).t : 0;
+  const sets = byDay.map(ts => new Set(ts.map(t => ix(t.field))));
+  const load = byDay.map(ts => ts.reduce((a, t) => a + hoursOf(t), 0));
+  const out = [];
+  byDay.forEach((ts, a) => ts.forEach(t => {
+    if (['Irrigazione', 'Trattamento'].includes(t.type)) return; // dipendono dal meteo
+    const n = ix(t.field); if (ts.some(u => u !== t && u.field === t.field)) return;
+    const without = new Set(sets[a]); without.delete(n);
+    const gainA = cost(sets[a]) - cost(without);
+    let best = null;
+    sets.forEach((sb, b) => {
+      if (b === a || !sb.size) return;
+      if (load[b] + hoursOf(t) > 9) return;
+      const withB = new Set(sb); withB.add(n);
+      const save = gainA - (cost(withB) - cost(sb));
+      if (save > 10 && (!best || save > best.save)) best = { b, save };
+    });
+    if (best) out.push({ t, ...best });
+  }));
+  out.sort((x, y) => y.save - x.save);
+  const G = S.giro;
+  box.innerHTML = out.length ? out.slice(0, 4).map(o => { const kmS = o.save / 60 * 40, eur = kmS * G.cons / 100 * G.fuel;
+    return `<div class="sug"><div><b>${esc(o.t.type)} · ${esc(fName(o.t.field))}</b><div class="who">da ${esc(dShort(o.t.date))} a <b>${esc(dShort(days[o.b]))}</b>, quando si passa già lì vicino: circa ${dur(o.save)} di strada in meno (≈ € ${fmt(eur, 2)})</div></div><button class="alt" data-mv="${esc(o.t.id)}|${days[o.b]}">Sposta</button></div>`; }).join('')
+    : '<p class="mut">Il piano della settimana è già ben organizzato: nessun lavoro da accorpare.</p>';
+}
+$('#gWeek').onclick = e => { const b = e.target.closest('[data-mv]'); if (!b) return; const [id, d] = b.dataset.mv.split('|'); const t = S.tasks.find(x => x.id === id); if (t) { t.date = d; save(); renderTasks(); renderGiro(); } };
+
 /* ---------- tab ---------- */
-const TABS = [['campo', 'Campo'], ['prev', 'Previsioni'], ['vigore', 'Vigore'], ['acqua', 'Acqua'], ['lavori', 'Lavori'], ['consigli', 'Consigli']];
+const TABS = [['campo', 'Campo'], ['prev', 'Previsioni'], ['lavori', 'Lavori'], ['giro', 'Giro'], ['vigore', 'Vigore'], ['acqua', 'Acqua'], ['consigli', 'Consigli']];
 $('#tabs').innerHTML = TABS.map(([k, l]) => `<button role="tab" data-t="${k}">${l}</button>`).join('');
 function showTab(k) {
   TABS.forEach(([t]) => { $('#t-' + t).hidden = t !== k; $(`[data-t=${t}]`).setAttribute('aria-selected', t === k); });
   if (k === 'consigli') renderAdvice();
+  if (k === 'giro') renderGiro();
   if (k === 'prev') { const P = res().prev; if (!P || Date.now() - P.ts > 3 * 3600e3) { if (field()?.pts?.length >= 3) loadPrev(); } }
   try { localStorage.setItem(KEY + '.tab', k); } catch (e) {}
 }
